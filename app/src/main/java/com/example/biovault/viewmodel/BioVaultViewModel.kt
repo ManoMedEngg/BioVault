@@ -9,9 +9,6 @@ import androidx.lifecycle.viewModelScope
 import com.example.biovault.data.*
 import com.example.biovault.ui.theme.AppThemeMode
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.InputStream
@@ -20,37 +17,141 @@ import java.util.*
 
 class BioVaultViewModel(application: Application) : AndroidViewModel(application) {
 
-    // Theme mode
-    var themeMode by mutableStateOf(AppThemeMode.CLINICAL_TEAL)
+    private val securePrefs = SecurePreferences(application)
+
+    var isInitialized by mutableStateOf(false)
+        private set
+
+    var startupError by mutableStateOf<String?>(null)
+        private set
+
+    // Theme mode defaulting to Night Duty Dark
+    var themeMode by mutableStateOf(AppThemeMode.NIGHT_DUTY_DARK)
         private set
 
     fun updateThemeMode(mode: AppThemeMode) {
         themeMode = mode
+        viewModelScope.launch(Dispatchers.IO) {
+            securePrefs.saveThemeMode(mode)
+        }
     }
 
     // Sync status: "Live Synced", "Syncing...", "Queued"
     var syncStatus by mutableStateOf("Live Synced")
         private set
 
-    // Current User Profile (defaults to logged in junior or unauthenticated login screen)
-    var currentUser by mutableStateOf<UserProfile?>(
-        UserProfile(
-            fullName = "Rajesh Kumar",
-            email = "rajesh.biomed@sholingur.hospital",
-            mobileNumber = "9840123456",
-            hospitalLocation = "Sholingur Hospital",
-            role = "Junior Engineer"
-        )
-    )
+    // Current User Profile
+    var currentUser by mutableStateOf<UserProfile?>(null)
         private set
+
+    // Security Lock State
+    var isLocked by mutableStateOf(false)
+        private set
+
+    var needsPinSetup by mutableStateOf(false)
+        private set
+
+    var savedPin by mutableStateOf<String?>(null)
+        private set
+
+    var biometricEnabled by mutableStateOf(true)
+        private set
+
+    init {
+        initializeAsync()
+    }
+
+    private fun initializeAsync() {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val session = securePrefs.loadSession()
+                FirebaseSyncHelper.initSafe(getApplication())
+
+                withContext(Dispatchers.Main) {
+                    themeMode = session.themeMode
+                    currentUser = session.user
+                    savedPin = session.savedPin
+                    biometricEnabled = session.biometricEnabled
+                    when {
+                        session.user != null && session.savedPin == null -> {
+                            needsPinSetup = true
+                            isLocked = false
+                        }
+                        session.user != null && session.savedPin != null -> {
+                            needsPinSetup = false
+                            isLocked = true
+                        }
+                        else -> {
+                            needsPinSetup = false
+                            isLocked = false
+                        }
+                    }
+                    isInitialized = true
+                }
+            } catch (t: Throwable) {
+                Log.e("BioVaultVM", "Startup initialization failed", t)
+                withContext(Dispatchers.Main) {
+                    startupError = t.localizedMessage ?: t::class.java.simpleName
+                    isInitialized = true
+                }
+            }
+        }
+    }
+
+    fun reportStartupError(message: String) {
+        startupError = message
+    }
+
+    fun clearErrorAndResetSession() {
+        startupError = null
+        logout()
+        isInitialized = true
+    }
 
     fun login(profile: UserProfile) {
         currentUser = profile
+        if (savedPin == null) {
+            needsPinSetup = true
+            isLocked = false
+        } else {
+            needsPinSetup = false
+            isLocked = false
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            securePrefs.saveUser(profile)
+        }
         addWorkLog("USER_LOGIN", "Logged in as ${profile.fullName} (${profile.role}) at ${profile.hospitalLocation}")
+    }
+
+    fun configurePin(pin: String, biometric: Boolean) {
+        savedPin = pin
+        biometricEnabled = biometric
+        needsPinSetup = false
+        isLocked = false
+        viewModelScope.launch(Dispatchers.IO) {
+            securePrefs.savePinConfig(pin, biometric)
+        }
+        addWorkLog("PIN_SETUP", "6-digit Security PIN and biometric unlock configured.")
+    }
+
+    fun lockApp() {
+        if (currentUser != null && savedPin != null) {
+            isLocked = true
+        }
+    }
+
+    fun unlockApp() {
+        isLocked = false
     }
 
     fun logout() {
         currentUser = null
+        savedPin = null
+        needsPinSetup = false
+        isLocked = false
+        viewModelScope.launch(Dispatchers.IO) {
+            securePrefs.clearSession()
+        }
     }
 
     // --- Data Lists ---
@@ -129,12 +230,12 @@ class BioVaultViewModel(application: Application) : AndroidViewModel(application
                 id = "1",
                 dateTime = "2026-03-10 09:00",
                 date = "2026-03-10",
-                user = "Rajesh Kumar",
-                role = "Junior Engineer",
+                user = "System",
+                role = "System",
                 hospital = "Sholingur Hospital",
                 actionType = "STARTUP",
-                details = "Daily biomedical systems startup checklist completed. All ICU and OT units operational.",
-                seniorReview = "Approved by Senior Engineer."
+                details = "Daily biomedical systems startup checklist completed.",
+                seniorReview = "Reviewed."
             )
         )
     )
@@ -234,10 +335,13 @@ class BioVaultViewModel(application: Application) : AndroidViewModel(application
 
     private fun triggerSync(action: String, payload: Map<String, Any>) {
         val user = currentUser ?: return
-        viewModelScope.launch {
-            syncStatus = "Syncing..."
+        viewModelScope.launch(Dispatchers.IO) {
+            withContext(Dispatchers.Main) { syncStatus = "Syncing..." }
             val success = AppsScriptService.syncToWorkspace(action, payload, user)
-            syncStatus = if (success) "Live Synced" else "Queued"
+            FirebaseSyncHelper.mirrorActionSafe(action, payload, user)
+            withContext(Dispatchers.Main) {
+                syncStatus = if (success) "Live Synced" else "Queued"
+            }
         }
     }
 
@@ -247,13 +351,15 @@ class BioVaultViewModel(application: Application) : AndroidViewModel(application
                 val bytes = inputStream.readBytes()
                 val base64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
                 val user = currentUser ?: UserProfile("Engineer", "eng@biovault.app", "", "Sholingur Hospital", "Junior Engineer")
-                syncStatus = "Syncing..."
+                withContext(Dispatchers.Main) { syncStatus = "Syncing..." }
                 val url = AppsScriptService.uploadPhoto(fileName, mimeType, base64, user)
-                syncStatus = if (url != null) "Live Synced" else "Queued"
+                withContext(Dispatchers.Main) {
+                    syncStatus = if (url != null) "Live Synced" else "Queued"
+                }
                 url
             } catch (e: Exception) {
                 Log.e("BioVaultVM", "Image upload conversion failed", e)
-                syncStatus = "Queued"
+                withContext(Dispatchers.Main) { syncStatus = "Queued" }
                 null
             }
         }

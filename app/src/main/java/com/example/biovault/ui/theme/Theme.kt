@@ -4,14 +4,59 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
-enum class AppThemeMode {
-    CLINICAL_TEAL,
-    NIGHT_DUTY_DARK,
-    ROYAL_COBALT,
-    EMERALD_CARE
+enum class AppThemeMode(val displayName: String) {
+    NIGHT_DUTY_DARK("Night Duty Dark (Default)"),
+    MIDNIGHT_EMERALD_DARK("Midnight Emerald Dark"),
+    ROYAL_SLATE_DARK("Royal Slate Dark"),
+    CLINICAL_DAYLIGHT("Clinical Daylight")
 }
 
-private val ClinicalTealLight = lightColorScheme(
+private val NightDutyDarkColors = darkColorScheme(
+    primary = Color(0xFF22D3EE),
+    onPrimary = Color(0xFF042F2C),
+    primaryContainer = Color(0xFF0E7490),
+    onPrimaryContainer = Color(0xFFCFFAFE),
+    secondary = Color(0xFF14B8A6),
+    onSecondary = Color(0xFF090D16),
+    background = Color(0xFF090D16),
+    onBackground = Color(0xFFF8FAFC),
+    surface = Color(0xFF111827),
+    onSurface = Color(0xFFF8FAFC),
+    surfaceVariant = Color(0xFF1E293B),
+    onSurfaceVariant = Color(0xFF94A3B8)
+)
+
+private val MidnightEmeraldDarkColors = darkColorScheme(
+    primary = Color(0xFF10B981),
+    onPrimary = Color(0xFF071310),
+    primaryContainer = Color(0xFF065F46),
+    onPrimaryContainer = Color(0xFFA7F3D0),
+    secondary = Color(0xFF34D399),
+    onSecondary = Color(0xFF071310),
+    background = Color(0xFF071310),
+    onBackground = Color(0xFFECFDF5),
+    surface = Color(0xFF0F221E),
+    onSurface = Color(0xFFECFDF5),
+    surfaceVariant = Color(0xFF173630),
+    onSurfaceVariant = Color(0xFF6EE7B7)
+)
+
+private val RoyalSlateDarkColors = darkColorScheme(
+    primary = Color(0xFF3B82F6),
+    onPrimary = Color(0xFF0B1120),
+    primaryContainer = Color(0xFF1D4ED8),
+    onPrimaryContainer = Color(0xFFDBEAFE),
+    secondary = Color(0xFF60A5FA),
+    onSecondary = Color(0xFF0B1120),
+    background = Color(0xFF0B1120),
+    onBackground = Color(0xFFF0F6FF),
+    surface = Color(0xFF1E293B),
+    onSurface = Color(0xFFF0F6FF),
+    surfaceVariant = Color(0xFF334155),
+    onSurfaceVariant = Color(0xFF93C5FD)
+)
+
+private val ClinicalDaylightLight = lightColorScheme(
     primary = Color(0xFF0D9488),
     onPrimary = Color(0xFFFFFFFF),
     primaryContainer = Color(0xFF99F6E4),
@@ -26,61 +71,16 @@ private val ClinicalTealLight = lightColorScheme(
     onSurfaceVariant = Color(0xFF475569)
 )
 
-private val NightDutyDarkColors = darkColorScheme(
-    primary = Color(0xFF22D3EE),
-    onPrimary = Color(0xFF042F2C),
-    primaryContainer = Color(0xFF0E7490),
-    onPrimaryContainer = Color(0xFFCFFAFE),
-    secondary = Color(0xFF38BDF8),
-    onSecondary = Color(0xFF0F172A),
-    background = Color(0xFF0F172A),
-    onBackground = Color(0xFFF8FAFC),
-    surface = Color(0xFF1E293B),
-    onSurface = Color(0xFFF8FAFC),
-    surfaceVariant = Color(0xFF334155),
-    onSurfaceVariant = Color(0xFF94A3B8)
-)
-
-private val RoyalCobaltLight = lightColorScheme(
-    primary = Color(0xFF2563EB),
-    onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFDBEAFE),
-    onPrimaryContainer = Color(0xFF1E3A8A),
-    secondary = Color(0xFF3B82F6),
-    onSecondary = Color(0xFFFFFFFF),
-    background = Color(0xFFF0F6FF),
-    onBackground = Color(0xFF0F172A),
-    surface = Color(0xFFFFFFFF),
-    onSurface = Color(0xFF0F172A),
-    surfaceVariant = Color(0xFFE2E8F0),
-    onSurfaceVariant = Color(0xFF475569)
-)
-
-private val EmeraldCareLight = lightColorScheme(
-    primary = Color(0xFF059669),
-    onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFA7F3D0),
-    onPrimaryContainer = Color(0xFF064E3B),
-    secondary = Color(0xFF10B981),
-    onSecondary = Color(0xFFFFFFFF),
-    background = Color(0xFFECFDF5),
-    onBackground = Color(0xFF0F172A),
-    surface = Color(0xFFFFFFFF),
-    onSurface = Color(0xFF0F172A),
-    surfaceVariant = Color(0xFFD1FAE5),
-    onSurfaceVariant = Color(0xFF065F46)
-)
-
 @Composable
 fun BioVaultTheme(
-    themeMode: AppThemeMode = AppThemeMode.CLINICAL_TEAL,
+    themeMode: AppThemeMode = AppThemeMode.NIGHT_DUTY_DARK,
     content: @Composable () -> Unit
 ) {
     val colorScheme = when (themeMode) {
-        AppThemeMode.CLINICAL_TEAL -> ClinicalTealLight
         AppThemeMode.NIGHT_DUTY_DARK -> NightDutyDarkColors
-        AppThemeMode.ROYAL_COBALT -> RoyalCobaltLight
-        AppThemeMode.EMERALD_CARE -> EmeraldCareLight
+        AppThemeMode.MIDNIGHT_EMERALD_DARK -> MidnightEmeraldDarkColors
+        AppThemeMode.ROYAL_SLATE_DARK -> RoyalSlateDarkColors
+        AppThemeMode.CLINICAL_DAYLIGHT -> ClinicalDaylightLight
     }
 
     MaterialTheme(

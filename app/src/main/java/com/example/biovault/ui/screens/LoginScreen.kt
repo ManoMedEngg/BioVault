@@ -1,5 +1,6 @@
 package com.example.biovault.ui.screens
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -12,16 +13,21 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.painterResource
+import com.example.R
 import com.example.biovault.data.UserProfile
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LoginScreen(onLogin: (UserProfile) -> Unit) {
-    var fullName by remember { mutableStateOf("Rajesh Kumar") }
-    var email by remember { mutableStateOf("rajesh.biomed@sholingur.hospital") }
-    var mobile by remember { mutableStateOf("9840123456") }
+    var fullName by remember { mutableStateOf("") }
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var mobile by remember { mutableStateOf("") }
     var hospital by remember { mutableStateOf("Sholingur Hospital") }
     var role by remember { mutableStateOf("Junior Engineer") }
 
@@ -32,6 +38,8 @@ fun LoginScreen(onLogin: (UserProfile) -> Unit) {
     val roles = listOf("Junior Engineer", "Senior Engineer")
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        contentColor = MaterialTheme.colorScheme.onBackground,
         topBar = {
             TopAppBar(
                 title = { Text("BioVault - Biomedical Operations", fontWeight = FontWeight.Bold) },
@@ -46,13 +54,16 @@ fun LoginScreen(onLogin: (UserProfile) -> Unit) {
             modifier = Modifier
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
-                .padding(padding),
+                .padding(padding)
+                .imePadding(),
             contentAlignment = Alignment.Center
         ) {
             Card(
                 modifier = Modifier
-                    .fillMaxWidth(0.9f)
+                    .widthIn(max = 520.dp)
+                    .fillMaxWidth(0.92f)
                     .verticalScroll(rememberScrollState()),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 elevation = CardDefaults.cardElevation(defaultElevation = 8.dp),
                 shape = RoundedCornerShape(16.dp)
             ) {
@@ -60,20 +71,22 @@ fun LoginScreen(onLogin: (UserProfile) -> Unit) {
                     modifier = Modifier.padding(24.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(
-                            Icons.Default.LocalHospital,
-                            contentDescription = "Logo",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(40.dp)
+                        Image(
+                            painter = painterResource(id = R.drawable.img_biovault_logo),
+                            contentDescription = "BioVault Logo",
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(120.dp)
+                                .clip(RoundedCornerShape(12.dp)),
+                            contentScale = ContentScale.Fit
                         )
-                        Column {
-                            Text("BioVault Portal", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                            Text("Hospital Engineering & Fleet Sync", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
+                        Text("BioVault Portal", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                        Text("Hospital Engineering & Fleet Sync", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
 
                     HorizontalDivider()
@@ -82,6 +95,7 @@ fun LoginScreen(onLogin: (UserProfile) -> Unit) {
                         value = fullName,
                         onValueChange = { fullName = it },
                         label = { Text("Full Name") },
+                        placeholder = { Text("Enter engineer full name") },
                         leadingIcon = { Icon(Icons.Default.Person, contentDescription = null) },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true
@@ -91,7 +105,19 @@ fun LoginScreen(onLogin: (UserProfile) -> Unit) {
                         value = email,
                         onValueChange = { email = it },
                         label = { Text("Email ID") },
+                        placeholder = { Text("engineer@hospital.app") },
                         leadingIcon = { Icon(Icons.Default.Email, contentDescription = null) },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+
+                    OutlinedTextField(
+                        value = password,
+                        onValueChange = { password = it },
+                        label = { Text("Password") },
+                        placeholder = { Text("Enter secure password") },
+                        leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null) },
+                        visualTransformation = PasswordVisualTransformation(),
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true
                     )
@@ -100,6 +126,7 @@ fun LoginScreen(onLogin: (UserProfile) -> Unit) {
                         value = mobile,
                         onValueChange = { mobile = it },
                         label = { Text("Mobile Number") },
+                        placeholder = { Text("9840XXXXXX") },
                         leadingIcon = { Icon(Icons.Default.Phone, contentDescription = null) },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true
@@ -171,10 +198,11 @@ fun LoginScreen(onLogin: (UserProfile) -> Unit) {
 
                     Button(
                         onClick = {
-                            if (fullName.isNotBlank() && email.isNotBlank()) {
+                            if (fullName.isNotBlank() && email.isNotBlank() && password.isNotBlank()) {
                                 onLogin(UserProfile(fullName, email, mobile, hospital, role))
                             }
                         },
+                        enabled = fullName.isNotBlank() && email.isNotBlank() && password.isNotBlank(),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(50.dp),

@@ -62,10 +62,9 @@ fun ThemePickerDialog(
         title = { Text("Select BioVault Theme") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ThemeOptionRow("Clinical Teal (Default)", AppThemeMode.CLINICAL_TEAL, currentTheme, onThemeSelected, onDismiss)
-                ThemeOptionRow("Night Duty Dark", AppThemeMode.NIGHT_DUTY_DARK, currentTheme, onThemeSelected, onDismiss)
-                ThemeOptionRow("Royal Cobalt", AppThemeMode.ROYAL_COBALT, currentTheme, onThemeSelected, onDismiss)
-                ThemeOptionRow("Emerald Care", AppThemeMode.EMERALD_CARE, currentTheme, onThemeSelected, onDismiss)
+                AppThemeMode.entries.forEach { mode ->
+                    ThemeOptionRow(mode.displayName, mode, currentTheme, onThemeSelected, onDismiss)
+                }
             }
         },
         confirmButton = {

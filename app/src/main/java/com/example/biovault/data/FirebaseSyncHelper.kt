@@ -22,14 +22,12 @@ object FirebaseSyncHelper {
                 FirebaseApp.getInstance()
             }
             if (app != null) {
-                // Touch instances safely inside IO + try/catch to verify configuration
                 FirebaseAuth.getInstance(app)
                 FirebaseFirestore.getInstance(app)
                 isAvailable = true
                 Log.d(TAG, "Firebase initialized safely for project ${app.options.projectId}")
                 true
             } else {
-                Log.w(TAG, "FirebaseApp returned null; continuing with Apps Script + local storage fallback")
                 isAvailable = false
                 false
             }
@@ -43,7 +41,9 @@ object FirebaseSyncHelper {
     suspend fun mirrorActionSafe(
         action: String,
         payload: Map<String, Any>,
-        user: UserProfile
+        user: UserProfile,
+        collectionName: String = "biovault_sync_logs",
+        docId: String? = null
     ) = withContext(Dispatchers.IO) {
         if (!isAvailable) return@withContext
         try {
@@ -60,9 +60,24 @@ object FirebaseSyncHelper {
                 "uid" to uid,
                 "timestamp" to System.currentTimeMillis()
             )
-            db.collection("biovault_sync_logs").add(entry)
+            if (!docId.isNullOrBlank()) {
+                db.collection(collectionName).document(docId).set(entry)
+            } else {
+                db.collection(collectionName).add(entry)
+            }
         } catch (t: Throwable) {
             Log.w(TAG, "Firestore mirror skipped safely for action $action", t)
+        }
+    }
+
+    suspend fun deleteDocSafe(collectionName: String, docId: String) = withContext(Dispatchers.IO) {
+        if (!isAvailable || docId.isBlank()) return@withContext
+        try {
+            val auth = FirebaseAuth.getInstance()
+            if (auth.currentUser == null) return@withContext
+            FirebaseFirestore.getInstance().collection(collectionName).document(docId).delete()
+        } catch (t: Throwable) {
+            Log.w(TAG, "Firestore delete skipped safely for $collectionName/$docId", t)
         }
     }
 }

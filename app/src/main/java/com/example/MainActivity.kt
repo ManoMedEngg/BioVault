@@ -25,9 +25,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
-import com.example.biovault.ui.components.SyncStatusPill
 import com.example.biovault.ui.components.ThemePickerDialog
 import com.example.biovault.ui.screens.*
 import com.example.biovault.ui.theme.BioVaultTheme
@@ -49,7 +49,6 @@ class MainActivity : FragmentActivity() {
                 viewModel.reportStartupError(msg)
             }
             if (thread.name != "main") {
-                // Background thread errors are surfaced cleanly in UI without killing the process
                 return@setDefaultUncaughtExceptionHandler
             }
             previousHandler?.uncaughtException(thread, throwable)
@@ -215,10 +214,23 @@ sealed class NavTab(val route: String, val title: String, val icon: ImageVector)
 @Composable
 fun BioVaultMainApp(viewModel: BioVaultViewModel) {
     var currentRoute by remember { mutableStateOf("dashboard") }
+    var previousRoute by remember { mutableStateOf("dashboard") }
     var showThemeDialog by remember { mutableStateOf(false) }
 
     BackHandler(enabled = currentRoute != "dashboard") {
-        currentRoute = "dashboard"
+        currentRoute = if (currentRoute == "chat") previousRoute else "dashboard"
+    }
+
+    if (currentRoute == "chat") {
+        TeamCommandChatScreen(
+            viewModel = viewModel,
+            onBack = { currentRoute = previousRoute }
+        )
+        return
+    }
+
+    val pendingCommands = viewModel.chatMessages.count {
+        (it.tag == "COMMAND" || it.tag == "URGENT") && it.ackedBy.isBlank()
     }
 
     val tabs = listOf(
@@ -237,18 +249,36 @@ fun BioVaultMainApp(viewModel: BioVaultViewModel) {
             TopAppBar(
                 title = {
                     Column {
-                        Text("BioVault", fontWeight = FontWeight.Bold)
+                        Text("BioVault", fontWeight = FontWeight.Bold, maxLines = 1)
                         val user = viewModel.currentUser
                         if (user != null) {
                             Text(
-                                "${user.hospitalLocation} • ${user.role}",
-                                style = MaterialTheme.typography.labelSmall
+                                "${user.hospitalLocation} • ${viewModel.syncStatus}",
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
                 },
                 actions = {
-                    SyncStatusPill(status = viewModel.syncStatus)
+                    IconButton(
+                        onClick = {
+                            previousRoute = currentRoute
+                            currentRoute = "chat"
+                        },
+                        modifier = Modifier.testTag("topbar_chat_button")
+                    ) {
+                        BadgedBox(
+                            badge = {
+                                if (pendingCommands > 0) {
+                                    Badge { Text(pendingCommands.toString()) }
+                                }
+                            }
+                        ) {
+                            Icon(Icons.Default.Forum, contentDescription = "Team Command Chat")
+                        }
+                    }
 
                     IconButton(
                         onClick = { viewModel.lockApp() },
@@ -302,7 +332,13 @@ fun BioVaultMainApp(viewModel: BioVaultViewModel) {
             color = MaterialTheme.colorScheme.background
         ) {
             when (currentRoute) {
-                "dashboard" -> DashboardScreen(viewModel = viewModel, onNavigate = { currentRoute = it })
+                "dashboard" -> DashboardScreen(
+                    viewModel = viewModel,
+                    onNavigate = { target ->
+                        if (target == "chat") previousRoute = currentRoute
+                        currentRoute = target
+                    }
+                )
                 "equipment" -> EquipmentScreen(viewModel = viewModel)
                 "stock" -> StockScreen(viewModel = viewModel)
                 "status" -> StatusScreen(viewModel = viewModel)

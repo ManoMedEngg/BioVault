@@ -5,37 +5,69 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.biovault.data.UserProfile
+
+private const val PORTAL_ACCESS_PASSWORD = "BME@Peacock2026"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LoginScreen(onLogin: (UserProfile) -> Unit) {
-    var fullName by remember { mutableStateOf("") }
-    var email by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    var mobile by remember { mutableStateOf("") }
-    var hospital by remember { mutableStateOf("Sholingur Hospital") }
-    var role by remember { mutableStateOf("Junior Engineer") }
+    var fullName by rememberSaveable { mutableStateOf("") }
+    var email by rememberSaveable { mutableStateOf("") }
+    var password by rememberSaveable { mutableStateOf("") }
+    var mobile by rememberSaveable { mutableStateOf("") }
+    var hospital by rememberSaveable { mutableStateOf("Sholingur Hospital") }
+    var role by rememberSaveable { mutableStateOf("Junior Engineer") }
+
+    var passwordVisible by rememberSaveable { mutableStateOf(false) }
+    var fullNameError by rememberSaveable { mutableStateOf<String?>(null) }
+    var emailError by rememberSaveable { mutableStateOf<String?>(null) }
+    var passwordError by rememberSaveable { mutableStateOf<String?>(null) }
 
     var hospitalExpanded by remember { mutableStateOf(false) }
     var roleExpanded by remember { mutableStateOf(false) }
 
     val hospitals = listOf("Sholingur Hospital", "Thiruthani Hospital")
     val roles = listOf("Junior Engineer", "Senior Engineer")
+
+    fun submitLogin() {
+        val trimmedName = fullName.trim()
+        val trimmedEmail = email.trim()
+        val trimmedPassword = password.trim()
+
+        fullNameError = if (trimmedName.isEmpty()) "Full Name is required." else null
+        emailError = if (trimmedEmail.isEmpty()) "Email ID is required." else null
+        passwordError = if (trimmedPassword != PORTAL_ACCESS_PASSWORD) {
+            "Incorrect password. Try again."
+        } else {
+            null
+        }
+
+        if (fullNameError == null && emailError == null && passwordError == null) {
+            onLogin(UserProfile(trimmedName, trimmedEmail, mobile.trim(), hospital, role))
+        }
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -93,32 +125,82 @@ fun LoginScreen(onLogin: (UserProfile) -> Unit) {
 
                     OutlinedTextField(
                         value = fullName,
-                        onValueChange = { fullName = it },
+                        onValueChange = {
+                            fullName = it
+                            if (fullNameError != null) fullNameError = null
+                        },
                         label = { Text("Full Name") },
                         placeholder = { Text("Enter engineer full name") },
                         leadingIcon = { Icon(Icons.Default.Person, contentDescription = null) },
-                        modifier = Modifier.fillMaxWidth(),
+                        isError = fullNameError != null,
+                        supportingText = fullNameError?.let { msg -> { Text(msg) } },
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("login_name_input"),
                         singleLine = true
                     )
 
                     OutlinedTextField(
                         value = email,
-                        onValueChange = { email = it },
+                        onValueChange = {
+                            email = it
+                            if (emailError != null) emailError = null
+                        },
                         label = { Text("Email ID") },
                         placeholder = { Text("engineer@hospital.app") },
                         leadingIcon = { Icon(Icons.Default.Email, contentDescription = null) },
-                        modifier = Modifier.fillMaxWidth(),
+                        isError = emailError != null,
+                        supportingText = emailError?.let { msg -> { Text(msg) } },
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Email,
+                            imeAction = ImeAction.Next
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("login_email_input"),
                         singleLine = true
                     )
 
                     OutlinedTextField(
                         value = password,
-                        onValueChange = { password = it },
+                        onValueChange = {
+                            password = it
+                            if (passwordError != null) passwordError = null
+                        },
                         label = { Text("Password") },
                         placeholder = { Text("Enter secure password") },
                         leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null) },
-                        visualTransformation = PasswordVisualTransformation(),
-                        modifier = Modifier.fillMaxWidth(),
+                        trailingIcon = {
+                            IconButton(
+                                onClick = { passwordVisible = !passwordVisible },
+                                modifier = Modifier.testTag("login_password_visibility_toggle")
+                            ) {
+                                Icon(
+                                    imageVector = if (passwordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                    contentDescription = if (passwordVisible) "Hide password" else "Show password"
+                                )
+                            }
+                        },
+                        visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                        isError = passwordError != null,
+                        supportingText = passwordError?.let { msg ->
+                            {
+                                Text(
+                                    text = msg,
+                                    color = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.testTag("login_password_error")
+                                )
+                            }
+                        },
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Password,
+                            imeAction = ImeAction.Next
+                        ),
+                        keyboardActions = KeyboardActions(onDone = { submitLogin() }),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("login_password_input"),
                         singleLine = true
                     )
 
@@ -128,7 +210,14 @@ fun LoginScreen(onLogin: (UserProfile) -> Unit) {
                         label = { Text("Mobile Number") },
                         placeholder = { Text("9840XXXXXX") },
                         leadingIcon = { Icon(Icons.Default.Phone, contentDescription = null) },
-                        modifier = Modifier.fillMaxWidth(),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Phone,
+                            imeAction = ImeAction.Done
+                        ),
+                        keyboardActions = KeyboardActions(onDone = { submitLogin() }),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("login_mobile_input"),
                         singleLine = true
                     )
 
@@ -197,15 +286,11 @@ fun LoginScreen(onLogin: (UserProfile) -> Unit) {
                     }
 
                     Button(
-                        onClick = {
-                            if (fullName.isNotBlank() && email.isNotBlank() && password.isNotBlank()) {
-                                onLogin(UserProfile(fullName, email, mobile, hospital, role))
-                            }
-                        },
-                        enabled = fullName.isNotBlank() && email.isNotBlank() && password.isNotBlank(),
+                        onClick = { submitLogin() },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(50.dp),
+                            .height(50.dp)
+                            .testTag("login_submit_button"),
                         shape = RoundedCornerShape(12.dp)
                     ) {
                         Icon(Icons.Default.Login, contentDescription = null)

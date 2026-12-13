@@ -9,6 +9,8 @@ import androidx.compose.runtime.*
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.biovault.data.*
+import com.example.biovault.ui.theme.AppFontSize
+import com.example.biovault.ui.theme.AppFontStyle
 import com.example.biovault.ui.theme.AppThemeMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -32,11 +34,25 @@ class BioVaultViewModel(application: Application) : AndroidViewModel(application
     var themeMode by mutableStateOf(AppThemeMode.NIGHT_DUTY_DARK)
         private set
 
+    var fontSize by mutableStateOf(AppFontSize.NORMAL)
+        private set
+
+    var fontStyle by mutableStateOf(AppFontStyle.CLEAN_SANS)
+        private set
+
     fun updateThemeMode(mode: AppThemeMode) {
         themeMode = mode
-        viewModelScope.launch(Dispatchers.IO) {
-            securePrefs.saveThemeMode(mode)
-        }
+        viewModelScope.launch(Dispatchers.IO) { securePrefs.saveThemeMode(mode) }
+    }
+
+    fun updateFontSize(size: AppFontSize) {
+        fontSize = size
+        viewModelScope.launch(Dispatchers.IO) { securePrefs.saveFontSize(size) }
+    }
+
+    fun updateFontStyle(style: AppFontStyle) {
+        fontStyle = style
+        viewModelScope.launch(Dispatchers.IO) { securePrefs.saveFontStyle(style) }
     }
 
     var syncStatus by mutableStateOf("Ready")
@@ -64,15 +80,47 @@ class BioVaultViewModel(application: Application) : AndroidViewModel(application
     var biometricEnabled by mutableStateOf(true)
         private set
 
-    // Empty-by-default lists (populated only from real user entries persisted locally)
+    // Prevents LockScreen from appearing when returning from system Camera/Gallery/PDF Picker
+    @Volatile
+    var suppressNextAutoLock: Boolean = false
+        private set
+
+    fun markExternalPickerLaunched() {
+        suppressNextAutoLock = true
+    }
+
+    fun clearExternalPickerLockSuppression() {
+        suppressNextAutoLock = false
+    }
+
     private val _equipmentList = mutableStateOf<List<EquipmentItem>>(emptyList())
     val equipmentList: List<EquipmentItem> get() = _equipmentList.value
 
-    private val _stockItems = mutableStateOf<List<StockItem>>(emptyList())
-    val stockItems: List<StockItem> get() = _stockItems.value
+    private val _stockReceivedList = mutableStateOf<List<StockReceivedRecord>>(emptyList())
+    val stockReceivedList: List<StockReceivedRecord> get() = _stockReceivedList.value
 
-    private val _stockTransactions = mutableStateOf<List<StockTransaction>>(emptyList())
-    val stockTransactions: List<StockTransaction> get() = _stockTransactions.value
+    private val _stockGivenList = mutableStateOf<List<StockGivenRecord>>(emptyList())
+    val stockGivenList: List<StockGivenRecord> get() = _stockGivenList.value
+
+    val stockMaintenanceList: List<StockMaintenanceRow>
+        get() {
+            val recMap = _stockReceivedList.value.groupBy { it.product.trim() }
+            val givMap = _stockGivenList.value.groupBy { it.equipment.trim() }
+            val allNames = (recMap.keys + givMap.keys).filter { it.isNotBlank() }.distinct()
+            return allNames.map { prod ->
+                val recs = recMap[prod].orEmpty()
+                val givs = givMap[prod].orEmpty()
+                val dept = recs.firstOrNull { it.department.isNotBlank() }?.department
+                    ?: givs.firstOrNull { it.department.isNotBlank() }?.department
+                    ?: "Biomedical Store"
+                StockMaintenanceRow(
+                    equipmentName = prod,
+                    department = dept,
+                    quantityReceived = recs.sumOf { it.quantity },
+                    quantityGiven = givs.sumOf { it.quantity }
+                )
+            }
+        }
 
     private val _statusLogs = mutableStateOf<List<StatusLogItem>>(emptyList())
     val statusLogs: List<StatusLogItem> get() = _statusLogs.value
@@ -89,6 +137,8 @@ class BioVaultViewModel(application: Application) : AndroidViewModel(application
     private val _chatMessages = mutableStateOf<List<ChatMessage>>(emptyList())
     val chatMessages: List<ChatMessage> get() = _chatMessages.value
 
+    private var lastDailyDocDate: String = ""
+
     init {
         initializeAsync()
     }
@@ -102,18 +152,24 @@ class BioVaultViewModel(application: Application) : AndroidViewModel(application
 
                 withContext(Dispatchers.Main) {
                     themeMode = session.themeMode
+                    fontSize = session.fontSize
+                    fontStyle = session.fontStyle
                     currentUser = session.user
                     savedPin = session.savedPin
                     biometricEnabled = session.biometricEnabled
 
                     _equipmentList.value = data.equipment
-                    _stockItems.value = data.stockItems
-                    _stockTransactions.value = data.stockTransactions
+                    _stockReceivedList.value = data.stockReceived
+                    _stockGivenList.value = data.stockGiven
                     _statusLogs.value = data.statusLogs
                     _shippingTokens.value = data.shippingTokens
                     _workLogs.value = data.workLogs
                     _teamContacts.value = data.teamContacts
                     _chatMessages.value = data.chatMessages
+                    lastDailyDocDate = data.lastDailyDocDate
+
+                    // Ensure currently logged-in user is also present in Team Contacts
+                    session.user?.let { upsertEngineerContact(it, syncRemote = false) }
 
                     when {
                         session.user != null && session.savedPin == null -> {
@@ -144,13 +200,14 @@ class BioVaultViewModel(application: Application) : AndroidViewModel(application
     private fun persistStateAsync() {
         val snapshot = PersistedAppState(
             equipment = _equipmentList.value,
-            stockItems = _stockItems.value,
-            stockTransactions = _stockTransactions.value,
+            stockReceived = _stockReceivedList.value,
+            stockGiven = _stockGivenList.value,
             statusLogs = _statusLogs.value,
             shippingTokens = _shippingTokens.value,
             workLogs = _workLogs.value,
             teamContacts = _teamContacts.value,
-            chatMessages = _chatMessages.value
+            chatMessages = _chatMessages.value,
+            lastDailyDocDate = lastDailyDocDate
         )
         viewModelScope.launch(Dispatchers.IO) {
             localStore.save(snapshot)
@@ -169,22 +226,54 @@ class BioVaultViewModel(application: Application) : AndroidViewModel(application
 
     fun login(profile: UserProfile) {
         currentUser = profile
-        if (savedPin == null) {
-            needsPinSetup = true
-            isLocked = false
-        } else {
-            needsPinSetup = false
-            isLocked = false
-        }
+        needsPinSetup = (savedPin == null)
+        isLocked = false
         viewModelScope.launch(Dispatchers.IO) {
             securePrefs.saveUser(profile)
         }
-        appendWorkLogEntry(
-            department = "Biomedical Store",
-            actionType = "USER_LOGIN",
-            details = "Logged in as ${profile.fullName} (${profile.role}) at ${profile.hospitalLocation}",
-            sync = false
+        // Auto-save logged-in engineer into Team Contacts for direct calling
+        upsertEngineerContact(profile, syncRemote = true)
+    }
+
+    private fun upsertEngineerContact(profile: UserProfile, syncRemote: Boolean) {
+        val cleanPhone = profile.mobileNumber.trim()
+        val existing = _teamContacts.value.find {
+            (it.email.isNotBlank() && it.email.equals(profile.email.trim(), ignoreCase = true)) ||
+                (cleanPhone.isNotBlank() && it.phoneNumber.trim() == cleanPhone) ||
+                (it.isRegisteredEngineer && it.name.equals(profile.fullName.trim(), ignoreCase = true))
+        }
+        val contact = TeamContact(
+            id = existing?.id ?: UUID.randomUUID().toString(),
+            name = profile.fullName.trim(),
+            email = profile.email.trim(),
+            role = profile.role,
+            hospital = profile.hospitalLocation,
+            phoneNumber = cleanPhone.ifBlank { existing?.phoneNumber ?: "" },
+            isRegisteredEngineer = true
         )
+        _teamContacts.value = if (existing != null) {
+            _teamContacts.value.map { if (it.id == existing.id) contact else it }
+        } else {
+            listOf(contact) + _teamContacts.value
+        }
+        persistStateAsync()
+
+        if (syncRemote) {
+            viewModelScope.launch(Dispatchers.IO) {
+                val payload = mapOf(
+                    "id" to contact.id,
+                    "name" to contact.name,
+                    "email" to contact.email,
+                    "role" to contact.role,
+                    "hospital" to contact.hospital,
+                    "phoneNumber" to contact.phoneNumber,
+                    "mobileNumber" to contact.phoneNumber,
+                    "isRegisteredEngineer" to true
+                )
+                AppsScriptService.syncToWorkspace("UPSERT_CONTACT", payload, profile, sheetName = "Contacts")
+                FirebaseSyncHelper.mirrorActionSafe("UPSERT_CONTACT", payload, profile, "biovault_contacts", contact.id)
+            }
+        }
     }
 
     fun configurePin(pin: String, biometric: Boolean) {
@@ -197,7 +286,24 @@ class BioVaultViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun updatePinAndBiometric(newPin: String, biometric: Boolean) {
+        savedPin = newPin
+        biometricEnabled = biometric
+        viewModelScope.launch(Dispatchers.IO) {
+            securePrefs.savePinConfig(newPin, biometric)
+        }
+    }
+
+    fun toggleBiometricOnly(enabled: Boolean) {
+        biometricEnabled = enabled
+        val pin = savedPin ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            securePrefs.savePinConfig(pin, enabled)
+        }
+    }
+
     fun lockApp() {
+        if (suppressNextAutoLock) return
         if (currentUser != null && savedPin != null) {
             isLocked = true
         }
@@ -218,7 +324,7 @@ class BioVaultViewModel(application: Application) : AndroidViewModel(application
     }
 
     // =========================================================================
-    // 1. EQUIPMENT MASTER + DIRECT GOOGLE SHEETS SYNC
+    // 1. EQUIPMENT MASTER + GOOGLE SHEETS SYNC
     // =========================================================================
 
     fun addEquipment(item: EquipmentItem) {
@@ -232,12 +338,6 @@ class BioVaultViewModel(application: Application) : AndroidViewModel(application
         _equipmentList.value = listOf(newItem) + _equipmentList.value
         persistStateAsync()
         syncEquipmentItem(newItem, action = "ADD_EQUIPMENT")
-        appendWorkLogEntry(
-            department = newItem.department,
-            actionType = "ADD_EQUIPMENT",
-            details = "Added ${newItem.equipmentName} (${newItem.assetCode}) in ${newItem.department}",
-            sync = false
-        )
     }
 
     fun updateEquipment(updated: EquipmentItem) {
@@ -245,12 +345,6 @@ class BioVaultViewModel(application: Application) : AndroidViewModel(application
         _equipmentList.value = _equipmentList.value.map { if (it.id == updated.id) syncingItem else it }
         persistStateAsync()
         syncEquipmentItem(syncingItem, action = "UPDATE_EQUIPMENT")
-        appendWorkLogEntry(
-            department = updated.department,
-            actionType = "UPDATE_EQUIPMENT",
-            details = "Updated ${updated.equipmentName} (${updated.assetCode})",
-            sync = false
-        )
     }
 
     fun retryEquipmentSync(id: String) {
@@ -289,12 +383,6 @@ class BioVaultViewModel(application: Application) : AndroidViewModel(application
                 }
             }
         }
-        appendWorkLogEntry(
-            department = item.department,
-            actionType = "DELETE_EQUIPMENT",
-            details = "Deleted ${item.equipmentName} (${item.assetCode}) from ${item.department}",
-            sync = false
-        )
     }
 
     private fun syncEquipmentItem(item: EquipmentItem, action: String) {
@@ -312,19 +400,8 @@ class BioVaultViewModel(application: Application) : AndroidViewModel(application
                 "assetCode" to item.assetCode,
                 "hospital" to item.hospital
             )
-            val result = AppsScriptService.syncToWorkspace(
-                action = action,
-                payload = payload,
-                user = user,
-                sheetName = "Equipment"
-            )
-            FirebaseSyncHelper.mirrorActionSafe(
-                action = action,
-                payload = payload,
-                user = user,
-                collectionName = "biovault_equipment",
-                docId = item.id
-            )
+            val result = AppsScriptService.syncToWorkspace(action, payload, user, sheetName = "Equipment")
+            FirebaseSyncHelper.mirrorActionSafe(action, payload, user, "biovault_equipment", item.id)
             withContext(Dispatchers.Main) {
                 _equipmentList.value = _equipmentList.value.map {
                     if (it.id == item.id) {
@@ -339,207 +416,79 @@ class BioVaultViewModel(application: Application) : AndroidViewModel(application
                 lastSyncMessage = if (result.success) {
                     "Equipment '${item.equipmentName}' synced to Google Sheet"
                 } else {
-                    "Sheet sync failed (${result.message}). Saved locally — tap Retry on card."
+                    "Sheet sync failed (${result.message}). Saved locally — tap Retry."
                 }
             }
         }
     }
 
     // =========================================================================
-    // 2. STOCK MANAGEMENT: RECEIVED, GIVEN, AND IN-HAND
+    // 2. STOCK MAINTENANCE: 3-TAB FORMAT (Materials Resived / Material Given / Stock Maintenance)
     // =========================================================================
 
-    fun addStockReceived(
-        productName: String,
+    fun addStockReceivedRecord(
         department: String,
-        quantity: Int,
         vendor: String,
         contactPerson: String,
         contactNumber: String,
-        date: String,
-        notes: String
-    ) {
-        val safeQty = quantity.coerceAtLeast(0)
-        val existing = _stockItems.value.find {
-            it.productName.equals(productName.trim(), ignoreCase = true) &&
-                it.department.equals(department.trim(), ignoreCase = true)
-        }
-        val targetItem = if (existing != null) {
-            existing.copy(
-                vendor = vendor.ifBlank { existing.vendor },
-                contactPerson = contactPerson.ifBlank { existing.contactPerson },
-                contactNumber = contactNumber.ifBlank { existing.contactNumber },
-                receivedQty = existing.receivedQty + safeQty,
-                lastUpdated = date,
-                notes = notes.ifBlank { existing.notes },
-                syncState = "Syncing...",
-                lastSyncError = ""
-            )
-        } else {
-            StockItem(
-                id = UUID.randomUUID().toString(),
-                department = department.trim(),
-                productName = productName.trim(),
-                vendor = vendor.trim(),
-                contactPerson = contactPerson.trim(),
-                contactNumber = contactNumber.trim(),
-                receivedQty = safeQty,
-                givenQty = 0,
-                lastIssuedTo = "",
-                lastUpdated = date,
-                notes = notes.trim(),
-                syncState = "Syncing...",
-                lastSyncError = ""
-            )
-        }
-
-        _stockItems.value = if (existing != null) {
-            _stockItems.value.map { if (it.id == existing.id) targetItem else it }
-        } else {
-            listOf(targetItem) + _stockItems.value
-        }
-
-        val tx = StockTransaction(
-            id = UUID.randomUUID().toString(),
-            stockId = targetItem.id,
-            productName = targetItem.productName,
-            department = targetItem.department,
-            type = "RECEIVED",
-            quantity = safeQty,
-            partyName = vendor.ifBlank { contactPerson },
-            contactNumber = contactNumber,
-            date = date
-        )
-        _stockTransactions.value = listOf(tx) + _stockTransactions.value
-        persistStateAsync()
-        syncStockItem(targetItem, action = "ADD_STOCK_RECEIVED")
-        appendWorkLogEntry(
-            department = targetItem.department,
-            actionType = "STOCK_RECEIVED",
-            details = "Received +$safeQty ${targetItem.productName} (In-Hand: ${targetItem.inHandQty})",
-            sync = false
-        )
-    }
-
-    fun recordStockGiven(
-        stockId: String,
+        product: String,
         quantity: Int,
-        targetDepartment: String,
-        receivedBy: String,
-        date: String
+        receivedDate: String
     ) {
-        val existing = _stockItems.value.find { it.id == stockId } ?: return
-        val safeQty = quantity.coerceAtLeast(1)
-        val updated = existing.copy(
-            givenQty = existing.givenQty + safeQty,
-            lastIssuedTo = "$receivedBy (${targetDepartment.ifBlank { existing.department }})",
-            lastUpdated = date,
-            syncState = "Syncing...",
-            lastSyncError = ""
-        )
-        _stockItems.value = _stockItems.value.map { if (it.id == stockId) updated else it }
-
-        val tx = StockTransaction(
+        val nextSNo = (_stockReceivedList.value.maxOfOrNull { it.sNo } ?: 0) + 1
+        val record = StockReceivedRecord(
             id = UUID.randomUUID().toString(),
-            stockId = updated.id,
-            productName = updated.productName,
-            department = targetDepartment.ifBlank { updated.department },
-            type = "GIVEN",
-            quantity = safeQty,
-            partyName = receivedBy,
-            contactNumber = "",
-            date = date
+            sNo = nextSNo,
+            department = department.trim(),
+            vendor = vendor.trim(),
+            contactPerson = contactPerson.trim(),
+            contactNumber = contactNumber.trim(),
+            product = product.trim(),
+            quantity = quantity.coerceAtLeast(1),
+            receivedDate = receivedDate.trim(),
+            syncState = "Syncing..."
         )
-        _stockTransactions.value = listOf(tx) + _stockTransactions.value
+        _stockReceivedList.value = _stockReceivedList.value + record
         persistStateAsync()
-        syncStockItem(updated, action = "ADD_STOCK_GIVEN")
-        appendWorkLogEntry(
-            department = tx.department,
-            actionType = "STOCK_GIVEN",
-            details = "Issued $safeQty ${updated.productName} to $receivedBy (${tx.department}). In-Hand: ${updated.inHandQty}",
-            sync = false
-        )
+        syncStockReceivedRecord(record)
     }
 
-    fun updateStockQuantities(stockId: String, receivedQty: Int, givenQty: Int, notes: String) {
-        val existing = _stockItems.value.find { it.id == stockId } ?: return
-        val today = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
-        val updated = existing.copy(
-            receivedQty = receivedQty.coerceAtLeast(0),
-            givenQty = givenQty.coerceAtLeast(0),
-            lastUpdated = today,
-            notes = notes,
-            syncState = "Syncing...",
-            lastSyncError = ""
-        )
-        _stockItems.value = _stockItems.value.map { if (it.id == stockId) updated else it }
+    fun retryStockReceivedSync(id: String) {
+        val rec = _stockReceivedList.value.find { it.id == id } ?: return
+        _stockReceivedList.value = _stockReceivedList.value.map { if (it.id == id) it.copy(syncState = "Syncing...", lastSyncError = "") else it }
         persistStateAsync()
-        syncStockItem(updated, action = "UPDATE_STOCK")
+        syncStockReceivedRecord(rec)
     }
 
-    fun retryStockSync(stockId: String) {
-        val item = _stockItems.value.find { it.id == stockId } ?: return
-        val updated = item.copy(syncState = "Syncing...", lastSyncError = "")
-        _stockItems.value = _stockItems.value.map { if (it.id == stockId) updated else it }
-        persistStateAsync()
-        syncStockItem(updated, action = "UPDATE_STOCK")
-    }
-
-    fun deleteStockItem(stockId: String) {
-        val item = _stockItems.value.find { it.id == stockId } ?: return
-        _stockItems.value = _stockItems.value.filterNot { it.id == stockId }
-        _stockTransactions.value = _stockTransactions.value.filterNot { it.stockId == stockId }
-        persistStateAsync()
+    private fun syncStockReceivedRecord(record: StockReceivedRecord) {
         val user = currentUser ?: UserProfile("Engineer", "eng@biovault.app", "", "Sholingur Hospital", "Engineer")
-        viewModelScope.launch(Dispatchers.IO) {
-            AppsScriptService.syncToWorkspace(
-                action = "DELETE_STOCK",
-                payload = mapOf("id" to item.id, "productName" to item.productName, "department" to item.department),
-                user = user,
-                sheetName = "Stock"
-            )
-            FirebaseSyncHelper.deleteDocSafe("biovault_stock", item.id)
-        }
-    }
-
-    fun deleteStockTransaction(txId: String) {
-        _stockTransactions.value = _stockTransactions.value.filterNot { it.id == txId }
-        persistStateAsync()
-    }
-
-    private fun syncStockItem(item: StockItem, action: String) {
-        val user = currentUser ?: UserProfile("Engineer", "eng@biovault.app", "", "Sholingur Hospital", "Engineer")
+        val summaryRow = stockMaintenanceList.find { it.equipmentName.equals(record.product, ignoreCase = true) }
         viewModelScope.launch(Dispatchers.IO) {
             withContext(Dispatchers.Main) { syncStatus = "Syncing..." }
             val payload = mapOf(
-                "id" to item.id,
-                "department" to item.department,
-                "productName" to item.productName,
-                "product" to item.productName,
-                "vendor" to item.vendor,
-                "receivedQty" to item.receivedQty,
-                "givenQty" to item.givenQty,
-                "inHandQty" to item.inHandQty,
-                "lastIssuedTo" to item.lastIssuedTo,
-                "lastUpdated" to item.lastUpdated,
-                "notes" to item.notes
+                "id" to record.id,
+                "sNo" to record.sNo,
+                "department" to record.department,
+                "vendor" to record.vendor,
+                "contactPerson" to record.contactPerson,
+                "contactNumber" to record.contactNumber,
+                "product" to record.product,
+                "quantity" to record.quantity,
+                "receivedDate" to record.receivedDate,
+                "maintenanceSheet" to "Stock Maintenance",
+                "maintenanceRow" to mapOf(
+                    "equipmentName" to (summaryRow?.equipmentName ?: record.product),
+                    "quantityReceived" to (summaryRow?.quantityReceived ?: record.quantity),
+                    "quantityGiven" to (summaryRow?.quantityGiven ?: 0),
+                    "balanceInStock" to (summaryRow?.balanceInStock ?: record.quantity),
+                    "stockStatus" to (summaryRow?.stockStatus ?: "In Stock")
+                )
             )
-            val result = AppsScriptService.syncToWorkspace(
-                action = action,
-                payload = payload,
-                user = user,
-                sheetName = "Stock"
-            )
-            FirebaseSyncHelper.mirrorActionSafe(
-                action = action,
-                payload = payload,
-                user = user,
-                collectionName = "biovault_stock",
-                docId = item.id
-            )
+            val result = AppsScriptService.syncToWorkspace("ADD_STOCK_RECEIVED", payload, user, sheetName = "Materials Resived")
+            FirebaseSyncHelper.mirrorActionSafe("ADD_STOCK_RECEIVED", payload, user, "biovault_stock_received", record.id)
             withContext(Dispatchers.Main) {
-                _stockItems.value = _stockItems.value.map {
-                    if (it.id == item.id) {
+                _stockReceivedList.value = _stockReceivedList.value.map {
+                    if (it.id == record.id) {
                         it.copy(
                             syncState = if (result.success) "Synced to Sheet" else "Pending / Retry",
                             lastSyncError = if (result.success) "" else result.message
@@ -549,11 +498,117 @@ class BioVaultViewModel(application: Application) : AndroidViewModel(application
                 persistStateAsync()
                 syncStatus = if (result.success) "Synced to Sheet" else "Pending / Retry"
                 lastSyncMessage = if (result.success) {
-                    "Stock '${item.productName}' synced (In-Hand: ${item.inHandQty})"
+                    "Saved '${record.product}' to Materials Resived & updated Stock Maintenance"
                 } else {
-                    "Stock saved locally; Sheet sync pending: ${result.message}"
+                    "Saved locally; Sheet sync pending: ${result.message}"
                 }
             }
+        }
+    }
+
+    fun deleteStockReceivedRecord(id: String) {
+        val target = _stockReceivedList.value.find { it.id == id } ?: return
+        _stockReceivedList.value = _stockReceivedList.value.filterNot { it.id == id }
+        persistStateAsync()
+        val user = currentUser ?: UserProfile("Engineer", "eng@biovault.app", "", "Sholingur Hospital", "Engineer")
+        viewModelScope.launch(Dispatchers.IO) {
+            AppsScriptService.syncToWorkspace(
+                "DELETE_STOCK_RECEIVED",
+                mapOf("id" to id, "product" to target.product, "sNo" to target.sNo),
+                user,
+                sheetName = "Materials Resived"
+            )
+            FirebaseSyncHelper.deleteDocSafe("biovault_stock_received", id)
+        }
+    }
+
+    fun addStockGivenRecord(
+        equipment: String,
+        department: String,
+        quantity: Int,
+        givenOn: String,
+        receivedBy: String
+    ) {
+        val nextSNo = (_stockGivenList.value.maxOfOrNull { it.sNo } ?: 0) + 1
+        val record = StockGivenRecord(
+            id = UUID.randomUUID().toString(),
+            sNo = nextSNo,
+            equipment = equipment.trim(),
+            department = department.trim(),
+            quantity = quantity.coerceAtLeast(1),
+            givenOn = givenOn.trim(),
+            receivedBy = receivedBy.trim(),
+            syncState = "Syncing..."
+        )
+        _stockGivenList.value = _stockGivenList.value + record
+        persistStateAsync()
+        syncStockGivenRecord(record)
+    }
+
+    fun retryStockGivenSync(id: String) {
+        val rec = _stockGivenList.value.find { it.id == id } ?: return
+        _stockGivenList.value = _stockGivenList.value.map { if (it.id == id) it.copy(syncState = "Syncing...", lastSyncError = "") else it }
+        persistStateAsync()
+        syncStockGivenRecord(rec)
+    }
+
+    private fun syncStockGivenRecord(record: StockGivenRecord) {
+        val user = currentUser ?: UserProfile("Engineer", "eng@biovault.app", "", "Sholingur Hospital", "Engineer")
+        val summaryRow = stockMaintenanceList.find { it.equipmentName.equals(record.equipment, ignoreCase = true) }
+        viewModelScope.launch(Dispatchers.IO) {
+            withContext(Dispatchers.Main) { syncStatus = "Syncing..." }
+            val payload = mapOf(
+                "id" to record.id,
+                "sNo" to record.sNo,
+                "equipment" to record.equipment,
+                "department" to record.department,
+                "quantity" to record.quantity,
+                "givenOn" to record.givenOn,
+                "receivedBy" to record.receivedBy,
+                "maintenanceSheet" to "Stock Maintenance",
+                "maintenanceRow" to mapOf(
+                    "equipmentName" to (summaryRow?.equipmentName ?: record.equipment),
+                    "quantityReceived" to (summaryRow?.quantityReceived ?: 0),
+                    "quantityGiven" to (summaryRow?.quantityGiven ?: record.quantity),
+                    "balanceInStock" to (summaryRow?.balanceInStock ?: 0),
+                    "stockStatus" to (summaryRow?.stockStatus ?: "Out of Stock")
+                )
+            )
+            val result = AppsScriptService.syncToWorkspace("ADD_STOCK_GIVEN", payload, user, sheetName = "Material Given")
+            FirebaseSyncHelper.mirrorActionSafe("ADD_STOCK_GIVEN", payload, user, "biovault_stock_given", record.id)
+            withContext(Dispatchers.Main) {
+                _stockGivenList.value = _stockGivenList.value.map {
+                    if (it.id == record.id) {
+                        it.copy(
+                            syncState = if (result.success) "Synced to Sheet" else "Pending / Retry",
+                            lastSyncError = if (result.success) "" else result.message
+                        )
+                    } else it
+                }
+                persistStateAsync()
+                syncStatus = if (result.success) "Synced to Sheet" else "Pending / Retry"
+                lastSyncMessage = if (result.success) {
+                    "Issued '${record.equipment}' to Material Given & updated Stock Maintenance"
+                } else {
+                    "Saved locally; Sheet sync pending: ${result.message}"
+                }
+            }
+        }
+    }
+
+    fun deleteStockGivenRecord(id: String) {
+        val target = _stockGivenList.value.find { it.id == id } ?: return
+        _stockGivenList.value = _stockGivenList.value.filterNot { it.id == id }
+        persistStateAsync()
+        val user = currentUser ?: UserProfile("Engineer", "eng@biovault.app", "", "Sholingur Hospital", "Engineer")
+        viewModelScope.launch(Dispatchers.IO) {
+            AppsScriptService.syncToWorkspace(
+                "DELETE_STOCK_GIVEN",
+                mapOf("id" to id, "equipment" to target.equipment, "sNo" to target.sNo),
+                user,
+                sheetName = "Material Given"
+            )
+            FirebaseSyncHelper.deleteDocSafe("biovault_stock_given", id)
         }
     }
 
@@ -625,18 +680,11 @@ class BioVaultViewModel(application: Application) : AndroidViewModel(application
                 syncStatus = if (result.success) "Synced to Sheet" else "Pending / Retry"
                 lastSyncMessage = when {
                     !result.success -> "Status saved locally; Sheet sync failed: ${result.message}"
-                    uploadErrorMsg.isNotBlank() -> "Status synced; photo kept locally ($uploadErrorMsg)"
-                    else -> "Status log synced with ${resolvedPhotoRefs.size} photo(s)"
+                    uploadErrorMsg.isNotBlank() -> "Status synced; photo saved locally ($uploadErrorMsg)"
+                    else -> "Status synced with ${resolvedPhotoRefs.size} photo(s)"
                 }
             }
         }
-
-        appendWorkLogEntry(
-            department = newLog.department,
-            actionType = "STATUS_${newLog.activityType.uppercase()}",
-            details = "${newLog.activityType} for ${newLog.equipmentName} (${newLog.assetCode}) - ${newLog.equipmentCondition}: ${newLog.issueOrWorkDone}",
-            sync = false
-        )
     }
 
     fun addSeniorComment(logId: String, comment: String) {
@@ -695,12 +743,6 @@ class BioVaultViewModel(application: Application) : AndroidViewModel(application
                 persistStateAsync()
             }
         }
-        appendWorkLogEntry(
-            department = newToken.department.ifBlank { "Biomedical Store" },
-            actionType = "SHIPPING_DISPATCH",
-            details = "Dispatched ${newToken.tokenNumber}: ${newToken.equipmentName} (${newToken.direction})",
-            sync = false
-        )
     }
 
     fun receiveShippingToken(tokenId: String, queries: String) {
@@ -728,7 +770,7 @@ class BioVaultViewModel(application: Application) : AndroidViewModel(application
     }
 
     // =========================================================================
-    // 5. DAILY WORK LOG (ALL DEPARTMENTS + MULTI-PHOTO)
+    // 5. DAILY WORK LOG (ONE DAY = ONE PAGE GOOGLE DOC + MULTI-PHOTO)
     // =========================================================================
 
     fun addDailyWorkLogWithPhotos(
@@ -739,12 +781,18 @@ class BioVaultViewModel(application: Application) : AndroidViewModel(application
         photoUris: List<Uri>
     ) {
         val user = currentUser ?: UserProfile("Engineer", "eng@biovault.app", "", hospital, "Engineer")
-        val dateStr = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
-        val timeStr = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date())
+        val now = Date()
+        val dateStr = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(now)
+        val docDateStr = SimpleDateFormat("dd-MM-yyyy", Locale.getDefault()).format(now)
+        val timeStr = SimpleDateFormat("dd-MM-yyyy HH:mm", Locale.getDefault()).format(now)
+        val isNewDay = lastDailyDocDate != docDateStr
+        lastDailyDocDate = docDateStr
+
         val entry = WorkLogEntry(
             id = UUID.randomUUID().toString(),
             dateTime = timeStr,
             date = dateStr,
+            docDate = docDateStr,
             department = department,
             user = user.fullName,
             role = user.role,
@@ -784,6 +832,10 @@ class BioVaultViewModel(application: Application) : AndroidViewModel(application
                 "id" to updatedEntry.id,
                 "dateTime" to updatedEntry.dateTime,
                 "date" to updatedEntry.date,
+                "docDate" to docDateStr,
+                "oneDayOnePage" to true,
+                "isNewDay" to isNewDay,
+                "docHeading" to "$docDateStr | ${updatedEntry.hospital} | Engineer: ${updatedEntry.user} (${updatedEntry.role})",
                 "department" to updatedEntry.department,
                 "actionType" to updatedEntry.actionType,
                 "details" to updatedEntry.details,
@@ -797,7 +849,7 @@ class BioVaultViewModel(application: Application) : AndroidViewModel(application
                 _workLogs.value = _workLogs.value.map {
                     if (it.id == updatedEntry.id) {
                         updatedEntry.copy(
-                            syncState = if (result.success) "Synced to Sheet" else "Pending / Retry",
+                            syncState = if (result.success) "Synced to Doc/Sheet" else "Pending / Retry",
                             lastSyncError = uploadErr.ifBlank { if (result.success) "" else result.message }
                         )
                     } else it
@@ -805,38 +857,12 @@ class BioVaultViewModel(application: Application) : AndroidViewModel(application
                 persistStateAsync()
                 syncStatus = if (result.success) "Synced to Sheet" else "Pending / Retry"
                 lastSyncMessage = if (result.success) {
-                    "Daily log for ${entry.department} synced (${resolvedPhotos.size} photo(s))"
+                    "Daily log for $docDateStr (${entry.department}) synced (${resolvedPhotos.size} photo(s))"
                 } else {
-                    "Daily log saved locally; Sheet sync pending: ${result.message}"
+                    "Daily log saved locally; sync pending: ${result.message}"
                 }
             }
         }
-    }
-
-    private fun appendWorkLogEntry(
-        department: String,
-        actionType: String,
-        details: String,
-        sync: Boolean = true
-    ) {
-        val user = currentUser ?: UserProfile("Engineer", "eng@biovault.app", "", "Sholingur Hospital", "Engineer")
-        val dateStr = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
-        val timeStr = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date())
-        val entry = WorkLogEntry(
-            id = UUID.randomUUID().toString(),
-            dateTime = timeStr,
-            date = dateStr,
-            department = department,
-            user = user.fullName,
-            role = user.role,
-            hospital = user.hospitalLocation,
-            actionType = actionType,
-            details = details,
-            seniorReview = if (user.role == "Senior Engineer") "Reviewed by Senior" else "Pending Review",
-            syncState = if (sync) "Syncing..." else "Synced to Sheet"
-        )
-        _workLogs.value = listOf(entry) + _workLogs.value
-        persistStateAsync()
     }
 
     fun deleteWorkLog(id: String) {
@@ -850,24 +876,42 @@ class BioVaultViewModel(application: Application) : AndroidViewModel(application
     }
 
     // =========================================================================
-    // 6. WHATSAPP-STYLE COMMAND CHAT, CONTACTS & PDF SHARING
+    // 6. WHATSAPP-STYLE COMMAND CHAT, REGISTERED CONTACTS & PDF SHARING
     // =========================================================================
 
     fun addTeamContact(name: String, role: String, hospital: String, phone: String) {
         val contact = TeamContact(
             id = UUID.randomUUID().toString(),
             name = name.trim(),
+            email = "",
             role = role,
             hospital = hospital,
-            phoneNumber = phone.trim()
+            phoneNumber = phone.trim(),
+            isRegisteredEngineer = false
         )
         _teamContacts.value = listOf(contact) + _teamContacts.value
         persistStateAsync()
+        val user = currentUser ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            val payload = mapOf(
+                "id" to contact.id,
+                "name" to contact.name,
+                "role" to contact.role,
+                "hospital" to contact.hospital,
+                "phoneNumber" to contact.phoneNumber,
+                "isRegisteredEngineer" to false
+            )
+            AppsScriptService.syncToWorkspace("UPSERT_CONTACT", payload, user, sheetName = "Contacts")
+            FirebaseSyncHelper.mirrorActionSafe("UPSERT_CONTACT", payload, user, "biovault_contacts", contact.id)
+        }
     }
 
     fun deleteTeamContact(id: String) {
         _teamContacts.value = _teamContacts.value.filterNot { it.id == id }
         persistStateAsync()
+        viewModelScope.launch(Dispatchers.IO) {
+            FirebaseSyncHelper.deleteDocSafe("biovault_contacts", id)
+        }
     }
 
     fun sendChatMessage(text: String, tag: String, pdfUri: Uri?) {

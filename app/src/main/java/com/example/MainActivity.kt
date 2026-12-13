@@ -17,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -28,7 +29,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
-import com.example.biovault.ui.components.ThemePickerDialog
 import com.example.biovault.ui.screens.*
 import com.example.biovault.ui.theme.BioVaultTheme
 import com.example.biovault.viewmodel.BioVaultViewModel
@@ -64,7 +64,11 @@ class MainActivity : FragmentActivity() {
         }
 
         setContent {
-            BioVaultTheme(themeMode = viewModel.themeMode) {
+            BioVaultTheme(
+                themeMode = viewModel.themeMode,
+                fontSize = viewModel.fontSize,
+                fontStyle = viewModel.fontStyle
+            ) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background,
@@ -110,6 +114,11 @@ class MainActivity : FragmentActivity() {
                 }
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        viewModel.clearExternalPickerLockSuppression()
     }
 
     override fun onStop() {
@@ -213,16 +222,23 @@ sealed class NavTab(val route: String, val title: String, val icon: ImageVector)
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BioVaultMainApp(viewModel: BioVaultViewModel) {
-    var currentRoute by remember { mutableStateOf("dashboard") }
-    var previousRoute by remember { mutableStateOf("dashboard") }
-    var showThemeDialog by remember { mutableStateOf(false) }
+    var currentRoute by rememberSaveable { mutableStateOf("dashboard") }
+    var previousRoute by rememberSaveable { mutableStateOf("dashboard") }
 
     BackHandler(enabled = currentRoute != "dashboard") {
-        currentRoute = if (currentRoute == "chat") previousRoute else "dashboard"
+        currentRoute = if (currentRoute == "chat" || currentRoute == "settings") previousRoute else "dashboard"
     }
 
     if (currentRoute == "chat") {
         TeamCommandChatScreen(
+            viewModel = viewModel,
+            onBack = { currentRoute = previousRoute }
+        )
+        return
+    }
+
+    if (currentRoute == "settings") {
+        SettingsScreen(
             viewModel = viewModel,
             onBack = { currentRoute = previousRoute }
         )
@@ -281,24 +297,13 @@ fun BioVaultMainApp(viewModel: BioVaultViewModel) {
                     }
 
                     IconButton(
-                        onClick = { viewModel.lockApp() },
-                        modifier = Modifier.testTag("topbar_lock_button")
+                        onClick = {
+                            previousRoute = currentRoute
+                            currentRoute = "settings"
+                        },
+                        modifier = Modifier.testTag("topbar_settings_button")
                     ) {
-                        Icon(Icons.Default.Lock, contentDescription = "Lock App")
-                    }
-
-                    IconButton(
-                        onClick = { showThemeDialog = true },
-                        modifier = Modifier.testTag("topbar_theme_button")
-                    ) {
-                        Icon(Icons.Default.Palette, contentDescription = "Switch Theme")
-                    }
-
-                    IconButton(
-                        onClick = { viewModel.logout() },
-                        modifier = Modifier.testTag("topbar_logout_button")
-                    ) {
-                        Icon(Icons.Default.Logout, contentDescription = "Sign Out")
+                        Icon(Icons.Default.Settings, contentDescription = "Settings")
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -335,7 +340,7 @@ fun BioVaultMainApp(viewModel: BioVaultViewModel) {
                 "dashboard" -> DashboardScreen(
                     viewModel = viewModel,
                     onNavigate = { target ->
-                        if (target == "chat") previousRoute = currentRoute
+                        if (target == "chat" || target == "settings") previousRoute = currentRoute
                         currentRoute = target
                     }
                 )
@@ -346,13 +351,5 @@ fun BioVaultMainApp(viewModel: BioVaultViewModel) {
                 "log" -> LogScreen(viewModel = viewModel)
             }
         }
-    }
-
-    if (showThemeDialog) {
-        ThemePickerDialog(
-            currentTheme = viewModel.themeMode,
-            onThemeSelected = { viewModel.updateThemeMode(it) },
-            onDismiss = { showThemeDialog = false }
-        )
     }
 }

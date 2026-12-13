@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,38 +42,39 @@ private fun createTempCameraUri(context: Context): Uri {
 
 @Composable
 fun PhotoAttachmentSection(
-    attachedUris: List<Uri>,
-    onAddUris: (List<Uri>) -> Unit,
-    onRemoveUri: (Uri) -> Unit,
+    attachedUriStrings: List<String>,
+    onAddUriStrings: (List<String>) -> Unit,
+    onRemoveUriString: (String) -> Unit,
+    onBeforeExternalPicker: () -> Unit = {},
     allowMultiple: Boolean = true
 ) {
     val context = LocalContext.current
-    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
-    var permissionDeniedNote by remember { mutableStateOf(false) }
+    var pendingCameraUriString by rememberSaveable { mutableStateOf<String?>(null) }
+    var permissionDeniedNote by rememberSaveable { mutableStateOf(false) }
 
     val takePictureLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicture()
     ) { success ->
-        val uri = pendingCameraUri
-        if (success && uri != null) {
-            onAddUris(listOf(uri))
+        val uriStr = pendingCameraUriString
+        if (success && !uriStr.isNullOrBlank()) {
+            onAddUriStrings(listOf(uriStr))
         }
-        pendingCameraUri = null
+        pendingCameraUriString = null
     }
 
-    val launchCameraSafely = remember(context) {
-        {
-            try {
-                val uri = createTempCameraUri(context)
-                pendingCameraUri = uri
-                takePictureLauncher.launch(uri)
-            } catch (e: Exception) {
-                Toast.makeText(
-                    context,
-                    "Camera unavailable (${e.localizedMessage}). Use Gallery instead.",
-                    Toast.LENGTH_SHORT
-                ).show()
-            }
+    val launchCameraSafely = {
+        try {
+            val uri = createTempCameraUri(context)
+            pendingCameraUriString = uri.toString()
+            onBeforeExternalPicker()
+            takePictureLauncher.launch(uri)
+        } catch (e: Exception) {
+            pendingCameraUriString = null
+            Toast.makeText(
+                context,
+                "Camera unavailable (${e.localizedMessage ?: "error"}). Use Gallery instead.",
+                Toast.LENGTH_SHORT
+            ).show()
         }
     }
 
@@ -90,18 +92,18 @@ fun PhotoAttachmentSection(
     val singleGalleryLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
-        if (uri != null) onAddUris(listOf(uri))
+        if (uri != null) onAddUriStrings(listOf(uri.toString()))
     }
 
     val multiGalleryLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickMultipleVisualMedia(6)
     ) { uris ->
-        if (uris.isNotEmpty()) onAddUris(uris)
+        if (uris.isNotEmpty()) onAddUriStrings(uris.map { it.toString() })
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-            text = "Photo Attachments (${attachedUris.size})",
+            text = "Photo Attachments (${attachedUriStrings.size})",
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -119,6 +121,7 @@ fun PhotoAttachmentSection(
                     if (granted) {
                         launchCameraSafely()
                     } else {
+                        onBeforeExternalPicker()
                         cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
                     }
                 },
@@ -134,6 +137,7 @@ fun PhotoAttachmentSection(
 
             OutlinedButton(
                 onClick = {
+                    onBeforeExternalPicker()
                     if (allowMultiple) {
                         multiGalleryLauncher.launch(
                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
@@ -157,21 +161,21 @@ fun PhotoAttachmentSection(
 
         if (permissionDeniedNote) {
             Text(
-                text = "Camera permission was denied. You can still attach photos using Gallery.",
+                text = "Camera permission denied. You can still attach photos using Gallery.",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.error
             )
         }
 
-        if (attachedUris.isNotEmpty()) {
+        if (attachedUriStrings.isNotEmpty()) {
             LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                items(attachedUris) { uri ->
+                items(attachedUriStrings, key = { it }) { uriStr ->
                     Box(modifier = Modifier.size(76.dp)) {
                         AsyncImage(
-                            model = uri,
+                            model = Uri.parse(uriStr),
                             contentDescription = "Attached Photo",
                             modifier = Modifier
                                 .fillMaxSize()
@@ -185,7 +189,7 @@ fun PhotoAttachmentSection(
                                 .size(22.dp)
                                 .clip(CircleShape)
                                 .background(MaterialTheme.colorScheme.error)
-                                .clickable { onRemoveUri(uri) },
+                                .clickable { onRemoveUriString(uriStr) },
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(

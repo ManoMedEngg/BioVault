@@ -29,50 +29,61 @@ data class EquipmentItem(
     val serialNumber: String = "",
     val assetCode: String = "",
     val hospital: String = "Sholingur Hospital",
-    val syncState: String = "Pending", // "Synced to Sheet", "Syncing...", "Pending / Retry"
+    val syncState: String = "Pending",
     val lastSyncError: String = ""
 )
 
-data class StockItem(
+data class StockReceivedRecord(
     val id: String = "",
+    val sNo: Int = 1,
     val department: String = "",
-    val productName: String = "",
     val vendor: String = "",
     val contactPerson: String = "",
     val contactNumber: String = "",
-    val receivedQty: Int = 0,
-    val givenQty: Int = 0,
-    val lastIssuedTo: String = "",
-    val lastUpdated: String = "",
-    val notes: String = "",
+    val product: String = "",
+    val quantity: Int = 0,
+    val receivedDate: String = "",
     val syncState: String = "Pending",
     val lastSyncError: String = ""
-) {
-    val inHandQty: Int get() = (receivedQty - givenQty).coerceAtLeast(0)
-}
-
-data class StockTransaction(
-    val id: String = "",
-    val stockId: String = "",
-    val productName: String = "",
-    val department: String = "",
-    val type: String = "RECEIVED", // "RECEIVED" or "GIVEN"
-    val quantity: Int = 0,
-    val partyName: String = "", // Vendor or Staff Receiver
-    val contactNumber: String = "",
-    val date: String = ""
 )
+
+data class StockGivenRecord(
+    val id: String = "",
+    val sNo: Int = 1,
+    val equipment: String = "",
+    val department: String = "",
+    val quantity: Int = 0,
+    val givenOn: String = "",
+    val receivedBy: String = "",
+    val syncState: String = "Pending",
+    val lastSyncError: String = ""
+)
+
+data class StockMaintenanceRow(
+    val equipmentName: String,
+    val department: String,
+    val quantityReceived: Int,
+    val quantityGiven: Int
+) {
+    val balanceInStock: Int get() = (quantityReceived - quantityGiven).coerceAtLeast(0)
+    val stockStatus: String
+        get() = when {
+            balanceInStock > 2 -> "In Stock"
+            balanceInStock in 1..2 -> "Low Stock"
+            else -> "Out of Stock"
+        }
+}
 
 data class StatusLogItem(
     val id: String = "",
     val logId: String = "",
     val dateTime: String = "",
-    val activityType: String = "Breakdown", // Installation, General Check, PM, Calibration, Breakdown
+    val activityType: String = "Breakdown",
     val department: String = "",
     val equipmentName: String = "",
     val assetCode: String = "",
     val serialNumber: String = "",
-    val equipmentCondition: String = "Working", // Working, Under Observation, Down
+    val equipmentCondition: String = "Working",
     val issueOrWorkDone: String = "",
     val sparePartsUsed: String = "",
     val nextDueDate: String = "",
@@ -93,7 +104,7 @@ data class ShippingToken(
     val accessoriesIncluded: String = "",
     val senderNotes: String = "",
     val sentDateTime: String = "",
-    val status: String = "IN-TRANSIT", // IN-TRANSIT, RECEIVED
+    val status: String = "IN-TRANSIT",
     val receivedDateTime: String = "",
     val queriesOrDamage: String = "",
     val syncState: String = "Pending"
@@ -103,6 +114,7 @@ data class WorkLogEntry(
     val id: String = "",
     val dateTime: String = "",
     val date: String = "",
+    val docDate: String = "", // DD-MM-YYYY for One Day = One Page Google Doc
     val department: String = "",
     val user: String = "",
     val role: String = "",
@@ -118,9 +130,11 @@ data class WorkLogEntry(
 data class TeamContact(
     val id: String = "",
     val name: String = "",
+    val email: String = "",
     val role: String = "Senior Engineer",
     val hospital: String = "Thiruthani Hospital",
-    val phoneNumber: String = ""
+    val phoneNumber: String = "",
+    val isRegisteredEngineer: Boolean = false
 )
 
 data class ChatMessage(
@@ -128,7 +142,7 @@ data class ChatMessage(
     val senderName: String = "",
     val senderRole: String = "",
     val senderHospital: String = "",
-    val tag: String = "NORMAL", // NORMAL, COMMAND, URGENT, INSPECTION
+    val tag: String = "NORMAL",
     val text: String = "",
     val timestamp: String = "",
     val pdfFileName: String = "",

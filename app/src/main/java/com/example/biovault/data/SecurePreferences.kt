@@ -5,6 +5,8 @@ import android.content.SharedPreferences
 import android.util.Log
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import com.example.biovault.ui.theme.AppFontSize
+import com.example.biovault.ui.theme.AppFontStyle
 import com.example.biovault.ui.theme.AppThemeMode
 
 data class PersistedSession(
@@ -12,6 +14,8 @@ data class PersistedSession(
     val savedPin: String? = null,
     val biometricEnabled: Boolean = true,
     val themeMode: AppThemeMode = AppThemeMode.NIGHT_DUTY_DARK,
+    val fontSize: AppFontSize = AppFontSize.NORMAL,
+    val fontStyle: AppFontStyle = AppFontStyle.CLEAN_SANS,
     val usingFallbackStorage: Boolean = false
 )
 
@@ -72,11 +76,27 @@ class SecurePreferences(context: Context) {
                 AppThemeMode.NIGHT_DUTY_DARK
             }
 
+            val fontSizeName = sp.getString(KEY_FONT_SIZE, AppFontSize.NORMAL.name)
+            val fontSize = try {
+                AppFontSize.valueOf(fontSizeName ?: AppFontSize.NORMAL.name)
+            } catch (_: Exception) {
+                AppFontSize.NORMAL
+            }
+
+            val fontStyleName = sp.getString(KEY_FONT_STYLE, AppFontStyle.CLEAN_SANS.name)
+            val fontStyle = try {
+                AppFontStyle.valueOf(fontStyleName ?: AppFontStyle.CLEAN_SANS.name)
+            } catch (_: Exception) {
+                AppFontStyle.CLEAN_SANS
+            }
+
             PersistedSession(
                 user = user,
                 savedPin = pin,
                 biometricEnabled = biometric,
                 themeMode = themeMode,
+                fontSize = fontSize,
+                fontStyle = fontStyle,
                 usingFallbackStorage = isFallback
             )
         } catch (t: Throwable) {
@@ -120,6 +140,26 @@ class SecurePreferences(context: Context) {
         }
     }
 
+    fun saveFontSize(fontSize: AppFontSize) {
+        try {
+            getPrefs().edit()
+                .putString(KEY_FONT_SIZE, fontSize.name)
+                .apply()
+        } catch (t: Throwable) {
+            Log.e(TAG, "Failed to save font size", t)
+        }
+    }
+
+    fun saveFontStyle(fontStyle: AppFontStyle) {
+        try {
+            getPrefs().edit()
+                .putString(KEY_FONT_STYLE, fontStyle.name)
+                .apply()
+        } catch (t: Throwable) {
+            Log.e(TAG, "Failed to save font style", t)
+        }
+    }
+
     fun clearSession() {
         try {
             getPrefs().edit()
@@ -148,5 +188,7 @@ class SecurePreferences(context: Context) {
         private const val KEY_PIN = "security_pin"
         private const val KEY_BIOMETRIC_ENABLED = "biometric_enabled"
         private const val KEY_THEME_MODE = "theme_mode"
+        private const val KEY_FONT_SIZE = "font_size"
+        private const val KEY_FONT_STYLE = "font_style"
     }
 }

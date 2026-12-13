@@ -3,7 +3,6 @@ package com.example.biovault.ui.screens
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -20,6 +19,7 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,10 +48,10 @@ fun TeamCommandChatScreen(
     val user = viewModel.currentUser
     val listState = rememberLazyListState()
 
-    var messageText by remember { mutableStateOf("") }
-    var selectedTag by remember { mutableStateOf("NORMAL") }
+    var messageText by rememberSaveable { mutableStateOf("") }
+    var selectedTag by rememberSaveable { mutableStateOf("NORMAL") }
     var filterMode by remember { mutableStateOf("ALL") }
-    var pendingPdfUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingPdfUriString by rememberSaveable { mutableStateOf<String?>(null) }
 
     var showAddContactDialog by remember { mutableStateOf(false) }
     var showQuickDialDialog by remember { mutableStateOf(false) }
@@ -62,7 +62,7 @@ fun TeamCommandChatScreen(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            pendingPdfUri = uri
+            pendingPdfUriString = uri.toString()
         }
     }
 
@@ -92,7 +92,7 @@ fun TeamCommandChatScreen(
                 title = {
                     Column {
                         Text("Team Command Chat", fontWeight = FontWeight.Bold, maxLines = 1)
-                        Text("Sholingur <-> Thiruthani", style = MaterialTheme.typography.labelSmall)
+                        Text("${viewModel.teamContacts.size} Contact(s) • Sholingur <-> Thiruthani", style = MaterialTheme.typography.labelSmall)
                     }
                 },
                 actions = {
@@ -124,7 +124,7 @@ fun TeamCommandChatScreen(
                 .padding(padding)
                 .imePadding()
         ) {
-            // Team Direct Call Contacts Bar
+            // Registered Team & Saved Contacts Directory Bar
             Surface(
                 color = MaterialTheme.colorScheme.surface,
                 tonalElevation = 2.dp,
@@ -141,7 +141,7 @@ fun TeamCommandChatScreen(
                     AssistChip(
                         onClick = { showQuickDialDialog = true },
                         leadingIcon = { Icon(Icons.Default.Call, contentDescription = null, tint = Color(0xFF10B981), modifier = Modifier.size(16.dp)) },
-                        label = { Text("Quick Dial") }
+                        label = { Text("Directory (${viewModel.teamContacts.size})") }
                     )
                     AssistChip(
                         onClick = { showAddContactDialog = true },
@@ -149,8 +149,10 @@ fun TeamCommandChatScreen(
                         label = { Text("+ Contact") }
                     )
                     viewModel.teamContacts.forEach { contact ->
+                        val shortRole = if (contact.role.contains("Senior", ignoreCase = true)) "Senior" else if (contact.role.contains("Junior", ignoreCase = true)) "Junior" else contact.role
+                        val shortHosp = contact.hospital.substringBefore(" ")
                         InputChip(
-                            selected = false,
+                            selected = contact.isRegisteredEngineer,
                             onClick = { dialPhoneNumber(context, contact.phoneNumber) },
                             leadingIcon = {
                                 Icon(
@@ -161,16 +163,18 @@ fun TeamCommandChatScreen(
                                 )
                             },
                             trailingIcon = {
-                                Icon(
-                                    Icons.Default.Close,
-                                    contentDescription = "Remove Contact",
-                                    modifier = Modifier
-                                        .size(16.dp)
-                                        .clickable { pendingDeleteContact = contact }
-                                )
+                                if (!contact.isRegisteredEngineer) {
+                                    Icon(
+                                        Icons.Default.Close,
+                                        contentDescription = "Remove Contact",
+                                        modifier = Modifier
+                                            .size(16.dp)
+                                            .clickable { pendingDeleteContact = contact }
+                                    )
+                                }
                             },
                             label = {
-                                Text("${contact.name} (${contact.role.substringBefore(" ")})", maxLines = 1)
+                                Text("${contact.name} • $shortRole ($shortHosp)", maxLines = 1)
                             }
                         )
                     }
@@ -206,7 +210,7 @@ fun TeamCommandChatScreen(
                         EmptyStateCard(
                             icon = Icons.Default.Forum,
                             title = "Team Command Feed Ready",
-                            subtitle = "Send instructions tagged COMMAND / URGENT / INSPECTION, share PDF reports, or tap Call to dial team engineers."
+                            subtitle = "Logged-in engineers appear in the top Call bar automatically. Send COMMAND / URGENT notes or share PDF reports below."
                         )
                     }
                 } else {
@@ -243,7 +247,6 @@ fun TeamCommandChatScreen(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    // Tag selection
                     Row(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -257,7 +260,7 @@ fun TeamCommandChatScreen(
                         }
                     }
 
-                    if (pendingPdfUri != null) {
+                    if (pendingPdfUriString != null) {
                         Surface(
                             color = MaterialTheme.colorScheme.primaryContainer,
                             shape = RoundedCornerShape(10.dp),
@@ -272,7 +275,7 @@ fun TeamCommandChatScreen(
                                     Icon(Icons.Default.PictureAsPdf, contentDescription = null, tint = Color(0xFFEF4444), modifier = Modifier.size(18.dp))
                                     Text("PDF Attached & Ready to Send", style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
-                                IconButton(onClick = { pendingPdfUri = null }, modifier = Modifier.size(24.dp)) {
+                                IconButton(onClick = { pendingPdfUriString = null }, modifier = Modifier.size(24.dp)) {
                                     Icon(Icons.Default.Close, contentDescription = "Remove PDF", modifier = Modifier.size(16.dp))
                                 }
                             }
@@ -285,7 +288,10 @@ fun TeamCommandChatScreen(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         IconButton(
-                            onClick = { pdfPickerLauncher.launch(arrayOf("application/pdf")) },
+                            onClick = {
+                                viewModel.markExternalPickerLaunched()
+                                pdfPickerLauncher.launch(arrayOf("application/pdf"))
+                            },
                             modifier = Modifier
                                 .size(48.dp)
                                 .testTag("attach_pdf_button")
@@ -306,14 +312,15 @@ fun TeamCommandChatScreen(
 
                         FilledIconButton(
                             onClick = {
-                                if (messageText.isNotBlank() || pendingPdfUri != null) {
-                                    viewModel.sendChatMessage(messageText, selectedTag, pendingPdfUri)
+                                if (messageText.isNotBlank() || pendingPdfUriString != null) {
+                                    val pdfUri = pendingPdfUriString?.let { Uri.parse(it) }
+                                    viewModel.sendChatMessage(messageText, selectedTag, pdfUri)
                                     messageText = ""
-                                    pendingPdfUri = null
+                                    pendingPdfUriString = null
                                     selectedTag = "NORMAL"
                                 }
                             },
-                            enabled = messageText.isNotBlank() || pendingPdfUri != null,
+                            enabled = messageText.isNotBlank() || pendingPdfUriString != null,
                             modifier = Modifier
                                 .size(48.dp)
                                 .clip(CircleShape)
@@ -479,7 +486,6 @@ private fun ChatMessageBubble(
                     }
                 }
 
-                // Command ACK Status / Quick Reply
                 if (message.ackedBy.isNotBlank()) {
                     Surface(color = Color(0xFF10B981).copy(alpha = 0.16f), shape = RoundedCornerShape(6.dp)) {
                         Row(
@@ -540,12 +546,12 @@ private fun AddTeamContactDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Add Team Member Phone") },
+        title = { Text("Add Engineer / Vendor Contact") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = name, onValueChange = { name = it; errorMsg = null }, label = { Text("Engineer Name *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = name, onValueChange = { name = it; errorMsg = null }, label = { Text("Name *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("Senior Engineer", "Junior Engineer").forEach { r ->
+                    listOf("Senior Engineer", "Junior Engineer", "Vendor").forEach { r ->
                         FilterChip(selected = role == r, onClick = { role = r }, label = { Text(r.substringBefore(" ")) })
                     }
                 }
@@ -570,7 +576,7 @@ private fun AddTeamContactDialog(
         confirmButton = {
             Button(onClick = {
                 when {
-                    name.isBlank() -> errorMsg = "Enter Engineer Name."
+                    name.isBlank() -> errorMsg = "Enter Name."
                     phone.isBlank() -> errorMsg = "Enter Mobile Number."
                     else -> onSave(name, role, hospital, phone)
                 }
@@ -591,11 +597,11 @@ private fun QuickDialDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Call Biomedical Team") },
+        title = { Text("Call Team & Registered Users") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (contacts.isNotEmpty()) {
-                    Text("Saved Team Contacts", style = MaterialTheme.typography.labelMedium)
+                    Text("Registered BioVault Engineers & Contacts", style = MaterialTheme.typography.labelMedium)
                     contacts.forEach { contact ->
                         Surface(
                             color = MaterialTheme.colorScheme.surfaceVariant,
@@ -611,7 +617,7 @@ private fun QuickDialDialog(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text("${contact.name} (${contact.role})", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
-                                    Text("${contact.hospital} • ${contact.phoneNumber}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text("${contact.hospital} • ${contact.phoneNumber.ifBlank { "No number" }}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 Icon(Icons.Default.Call, contentDescription = "Call", tint = Color(0xFF10B981))
                             }
@@ -632,10 +638,10 @@ private fun QuickDialDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    val target = customNumber.ifBlank { contacts.firstOrNull()?.phoneNumber ?: userPhone }
+                    val target = customNumber.ifBlank { contacts.firstOrNull { it.phoneNumber.isNotBlank() }?.phoneNumber ?: userPhone }
                     if (target.isNotBlank()) onDial(target)
                 },
-                enabled = customNumber.isNotBlank() || contacts.isNotEmpty() || userPhone.isNotBlank()
+                enabled = customNumber.isNotBlank() || contacts.any { it.phoneNumber.isNotBlank() } || userPhone.isNotBlank()
             ) {
                 Icon(Icons.Default.Call, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))

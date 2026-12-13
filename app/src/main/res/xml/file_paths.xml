@@ -1,15 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <cache-path
-        name="camera_images"
-        path="camera/" />
-    <cache-path
-        name="exports"
-        path="exports/" />
+        name="all_cache"
+        path="." />
     <files-path
-        name="local_photos"
-        path="photos/" />
-    <files-path
-        name="chat_docs"
-        path="chat_docs/" />
+        name="all_files"
+        path="." />
+    <external-files-path
+        name="external_files"
+        path="." />
 </paths>

@@ -157,7 +157,7 @@ object AppsScriptService {
 
             val finalBytes = if (bitmap != null) {
                 val out = ByteArrayOutputStream()
-                bitmap.compress(Bitmap.CompressFormat.JPEG, 82, out)
+                bitmap.compress(Bitmap.CompressFormat.JPEG, 80, out)
                 bitmap.recycle()
                 out.toByteArray()
             } else {

@@ -6,33 +6,45 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.example.biovault.data.EquipmentItem
+import com.example.biovault.data.PdfColumn
+import com.example.biovault.data.PdfExportHelper
 import com.example.biovault.ui.components.*
 import com.example.biovault.viewmodel.BioVaultViewModel
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EquipmentScreen(viewModel: BioVaultViewModel) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
 
     var searchQuery by remember { mutableStateOf("") }
     var selectedDept by remember { mutableStateOf("All Departments") }
     var sortByDeptAZ by remember { mutableStateOf(false) }
 
-    var showAddDialog by remember { mutableStateOf(false) }
+    var showAddDialog by rememberSaveable { mutableStateOf(false) }
     var editingEquipment by remember { mutableStateOf<EquipmentItem?>(null) }
     var pendingDeleteEquipment by remember { mutableStateOf<EquipmentItem?>(null) }
+    var showExportMenu by remember { mutableStateOf(false) }
 
     val availableDepartments = remember(viewModel.equipmentList) {
         viewModel.equipmentList.map { it.department }.distinct()
@@ -60,16 +72,64 @@ fun EquipmentScreen(viewModel: BioVaultViewModel) {
             TopAppBar(
                 title = { Text("Equipment Master (${filteredList.size})") },
                 actions = {
-                    IconButton(onClick = {
-                        val csv = buildString {
-                            appendLine("S.No,Department,Equipment Name,Make,Model,Serial Number,Asset Code,Sync Status")
-                            filteredList.forEachIndexed { idx, eq ->
-                                appendLine("${idx + 1},\"${eq.department}\",\"${eq.equipmentName}\",\"${eq.make}\",\"${eq.model}\",\"${eq.serialNumber}\",\"${eq.assetCode}\",\"${eq.syncState}\"")
-                            }
+                    Box {
+                        IconButton(onClick = { showExportMenu = true }) {
+                            Icon(Icons.Default.Download, contentDescription = "Export Equipment")
                         }
-                        exportToCsvIntent(context, "Equipment_Master", csv)
-                    }) {
-                        Icon(Icons.Default.Download, contentDescription = "Export CSV")
+                        DropdownMenu(expanded = showExportMenu, onDismissRequest = { showExportMenu = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Download PDF (Downloads)") },
+                                leadingIcon = { Icon(Icons.Default.PictureAsPdf, contentDescription = null) },
+                                onClick = {
+                                    showExportMenu = false
+                                    scope.launch {
+                                        PdfExportHelper.exportTablePdfAndOpen(
+                                            context = context,
+                                            filePrefix = "BioVault_Equipment",
+                                            reportTitle = "Equipment Master ($selectedDept)",
+                                            hospitalName = viewModel.currentUser?.hospitalLocation ?: "Sholingur Hospital",
+                                            engineerName = viewModel.currentUser?.fullName ?: "",
+                                            columns = listOf(
+                                                PdfColumn("S.No", 0.7f),
+                                                PdfColumn("Department", 2.0f),
+                                                PdfColumn("Equipment", 2.4f),
+                                                PdfColumn("Make/Model", 2.0f),
+                                                PdfColumn("Serial No", 1.8f),
+                                                PdfColumn("Asset Code", 1.8f)
+                                            ),
+                                            rows = filteredList.mapIndexed { idx, eq ->
+                                                listOf(
+                                                    (idx + 1).toString(),
+                                                    eq.department,
+                                                    eq.equipmentName,
+                                                    listOf(eq.make, eq.model).filter { it.isNotBlank() }.joinToString(" - "),
+                                                    eq.serialNumber,
+                                                    eq.assetCode
+                                                )
+                                            },
+                                            summaryChips = listOf(
+                                                "Total Assets" to filteredList.size.toString(),
+                                                "Filter" to selectedDept
+                                            )
+                                        )
+                                    }
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Share CSV") },
+                                leadingIcon = { Icon(Icons.Default.TableChart, contentDescription = null) },
+                                onClick = {
+                                    showExportMenu = false
+                                    val csv = buildString {
+                                        appendLine("S.No,Department,Equipment Name,Make,Model,Serial Number,Asset Code,Sync Status")
+                                        filteredList.forEachIndexed { idx, eq ->
+                                            appendLine("${idx + 1},\"${eq.department}\",\"${eq.equipmentName}\",\"${eq.make}\",\"${eq.model}\",\"${eq.serialNumber}\",\"${eq.assetCode}\",\"${eq.syncState}\"")
+                                        }
+                                    }
+                                    exportToCsvIntent(context, "Equipment_Master", csv)
+                                }
+                            )
+                        }
                     }
                 }
             )
@@ -264,36 +324,51 @@ fun EquipmentFormDialog(
     onDismiss: () -> Unit,
     onSave: (EquipmentItem) -> Unit
 ) {
-    var dept by remember { mutableStateOf(initial?.department ?: "") }
-    var name by remember { mutableStateOf(initial?.equipmentName ?: "") }
-    var make by remember { mutableStateOf(initial?.make ?: "") }
-    var model by remember { mutableStateOf(initial?.model ?: "") }
-    var serial by remember { mutableStateOf(initial?.serialNumber ?: "") }
-    var assetCode by remember { mutableStateOf(initial?.assetCode ?: "") }
+    // Stable local saveable states; zero network/sorting/validation churn per keystroke
+    var dept by rememberSaveable(initial?.id) { mutableStateOf(initial?.department ?: "") }
+    var name by rememberSaveable(initial?.id) { mutableStateOf(initial?.equipmentName ?: "") }
+    var make by rememberSaveable(initial?.id) { mutableStateOf(initial?.make ?: "") }
+    var model by rememberSaveable(initial?.id) { mutableStateOf(initial?.model ?: "") }
+    var serial by rememberSaveable(initial?.id) { mutableStateOf(initial?.serialNumber ?: "") }
+    var assetCode by rememberSaveable(initial?.id) { mutableStateOf(initial?.assetCode ?: "") }
     var validationError by remember { mutableStateOf<String?>(null) }
 
-    AlertDialog(
+    Dialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (initial == null) "Add Equipment Item" else "Edit Equipment Item") },
-        text = {
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth(0.94f)
+                .widthIn(max = 520.dp)
+                .imePadding(),
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 8.dp
+        ) {
             Column(
                 modifier = Modifier
-                    .heightIn(max = 460.dp)
+                    .padding(20.dp)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                Text(
+                    text = if (initial == null) "Add Equipment Item" else "Edit Equipment Item",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+
                 DepartmentSelectorDropdown(
                     selectedDepartment = dept,
-                    onDepartmentSelected = {
-                        dept = it
-                        validationError = null
-                    }
+                    onDepartmentSelected = { dept = it }
                 )
+
                 OutlinedTextField(
                     value = name,
-                    onValueChange = { name = it; validationError = null },
+                    onValueChange = { name = it },
                     label = { Text("Equipment Name *") },
                     placeholder = { Text("Enter equipment name") },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true
                 )
@@ -301,6 +376,7 @@ fun EquipmentFormDialog(
                     value = make,
                     onValueChange = { make = it },
                     label = { Text("Make / Brand") },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true
                 )
@@ -308,6 +384,7 @@ fun EquipmentFormDialog(
                     value = model,
                     onValueChange = { model = it },
                     label = { Text("Model") },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true
                 )
@@ -315,50 +392,75 @@ fun EquipmentFormDialog(
                     value = serial,
                     onValueChange = { serial = it },
                     label = { Text("Serial Number") },
-                    modifier = Modifier.fillMaxWidth(),
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Characters,
+                        keyboardType = KeyboardType.Ascii,
+                        imeAction = ImeAction.Next
+                    ),
+                    modifier = Modifier.fillMaxWidth().testTag("equipment_serial_input"),
                     singleLine = true
                 )
                 OutlinedTextField(
                     value = assetCode,
-                    onValueChange = { assetCode = it; validationError = null },
+                    onValueChange = { assetCode = it },
                     label = { Text("Asset Code *") },
                     placeholder = { Text("e.g. PHS/ICU/01/001") },
-                    modifier = Modifier.fillMaxWidth(),
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Characters,
+                        keyboardType = KeyboardType.Ascii,
+                        imeAction = ImeAction.Done
+                    ),
+                    modifier = Modifier.fillMaxWidth().testTag("equipment_asset_code_input"),
                     singleLine = true
                 )
-                if (validationError != null) {
-                    Text(validationError!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    when {
-                        dept.isBlank() -> validationError = "Please select or enter a Department."
-                        name.isBlank() -> validationError = "Please enter Equipment Name."
-                        assetCode.isBlank() -> validationError = "Please enter Asset Code."
-                        else -> onSave(
-                            EquipmentItem(
-                                id = initial?.id ?: "",
-                                department = dept.trim(),
-                                equipmentName = name.trim(),
-                                make = make.trim(),
-                                model = model.trim(),
-                                serialNumber = serial.trim(),
-                                assetCode = assetCode.trim(),
-                                hospital = initial?.hospital ?: ""
-                            )
+
+                // Fixed-height error slot avoids vertical jitter when validation runs on Save
+                Box(modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 20.dp)) {
+                    if (validationError != null) {
+                        Text(
+                            text = validationError!!,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall
                         )
                     }
-                },
-                modifier = Modifier.testTag("save_equipment_button")
-            ) {
-                Text(if (initial == null) "Save & Sync" else "Update & Sync")
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(onClick = onDismiss) { Text("Cancel") }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Button(
+                        onClick = {
+                            when {
+                                dept.isBlank() -> validationError = "Please select or enter a Department."
+                                name.isBlank() -> validationError = "Please enter Equipment Name."
+                                assetCode.isBlank() -> validationError = "Please enter Asset Code."
+                                else -> {
+                                    validationError = null
+                                    onSave(
+                                        EquipmentItem(
+                                            id = initial?.id ?: "",
+                                            department = dept.trim(),
+                                            equipmentName = name.trim(),
+                                            make = make.trim(),
+                                            model = model.trim(),
+                                            serialNumber = serial.trim(),
+                                            assetCode = assetCode.trim(),
+                                            hospital = initial?.hospital ?: ""
+                                        )
+                                    )
+                                }
+                            }
+                        },
+                        modifier = Modifier.testTag("save_equipment_button")
+                    ) {
+                        Text(if (initial == null) "Save & Sync" else "Update & Sync")
+                    }
+                }
             }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
         }
-    )
+    }
 }

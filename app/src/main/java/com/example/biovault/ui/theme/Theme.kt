@@ -2,7 +2,14 @@ package com.example.biovault.ui.theme
 
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import com.example.R
 
 enum class AppThemeMode(val displayName: String) {
     NIGHT_DUTY_DARK("Night Duty Dark (Default)"),
@@ -10,6 +17,23 @@ enum class AppThemeMode(val displayName: String) {
     ROYAL_SLATE_DARK("Royal Slate Dark"),
     CLINICAL_DAYLIGHT("Clinical Daylight")
 }
+
+enum class AppFontSize(val label: String, val scale: Float) {
+    SMALL("Small", 0.88f),
+    NORMAL("Normal", 1.0f),
+    LARGE("Large", 1.14f),
+    EXTRA_LARGE("Extra Large", 1.28f)
+}
+
+enum class AppFontStyle(val label: String) {
+    CLEAN_SANS("Clean Sans"),
+    TECHNICAL_MONO("Technical Mono"),
+    ROUNDED_CLINICAL("Rounded Clinical")
+}
+
+private val CleanSansFamily = FontFamily(Font(R.font.inter, FontWeight.Normal))
+private val TechnicalMonoFamily = FontFamily(Font(R.font.jetbrains_mono, FontWeight.Normal))
+private val RoundedClinicalFamily = FontFamily(Font(R.font.nunito, FontWeight.Normal))
 
 private val NightDutyDarkColors = darkColorScheme(
     primary = Color(0xFF22D3EE),
@@ -71,9 +95,44 @@ private val ClinicalDaylightLight = lightColorScheme(
     onSurfaceVariant = Color(0xFF475569)
 )
 
+private fun buildTypography(fontSizeOption: AppFontSize, fontStyle: AppFontStyle): Typography {
+    val family = when (fontStyle) {
+        AppFontStyle.CLEAN_SANS -> CleanSansFamily
+        AppFontStyle.TECHNICAL_MONO -> TechnicalMonoFamily
+        AppFontStyle.ROUNDED_CLINICAL -> RoundedClinicalFamily
+    }
+    val s = fontSizeOption.scale
+    fun TextStyle.scaled() = copy(
+        fontFamily = family,
+        fontSize = (this.fontSize.value * s).sp,
+        lineHeight = (this.lineHeight.value * s).sp
+    )
+
+    val base = Typography()
+    return Typography(
+        displayLarge = base.displayLarge.scaled(),
+        displayMedium = base.displayMedium.scaled(),
+        displaySmall = base.displaySmall.scaled(),
+        headlineLarge = base.headlineLarge.scaled(),
+        headlineMedium = base.headlineMedium.scaled(),
+        headlineSmall = base.headlineSmall.scaled(),
+        titleLarge = base.titleLarge.scaled(),
+        titleMedium = base.titleMedium.scaled(),
+        titleSmall = base.titleSmall.scaled(),
+        bodyLarge = base.bodyLarge.scaled(),
+        bodyMedium = base.bodyMedium.scaled(),
+        bodySmall = base.bodySmall.scaled(),
+        labelLarge = base.labelLarge.scaled(),
+        labelMedium = base.labelMedium.scaled(),
+        labelSmall = base.labelSmall.scaled()
+    )
+}
+
 @Composable
 fun BioVaultTheme(
     themeMode: AppThemeMode = AppThemeMode.NIGHT_DUTY_DARK,
+    fontSize: AppFontSize = AppFontSize.NORMAL,
+    fontStyle: AppFontStyle = AppFontStyle.CLEAN_SANS,
     content: @Composable () -> Unit
 ) {
     val colorScheme = when (themeMode) {
@@ -83,9 +142,13 @@ fun BioVaultTheme(
         AppThemeMode.CLINICAL_DAYLIGHT -> ClinicalDaylightLight
     }
 
+    val typography = remember(fontSize, fontStyle) {
+        buildTypography(fontSize, fontStyle)
+    }
+
     MaterialTheme(
         colorScheme = colorScheme,
-        typography = Typography(),
+        typography = typography,
         content = content
     )
 }

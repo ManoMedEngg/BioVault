@@ -26,7 +26,7 @@ fun DashboardScreen(
     onNavigate: (String) -> Unit
 ) {
     val equipmentCount = viewModel.equipmentList.size
-    val totalInHandStock = viewModel.stockItems.sumOf { it.inHandQty }
+    val totalInHandStock = viewModel.stockMaintenanceList.sumOf { it.balanceInStock }
     val downUnits = viewModel.statusLogs.count { it.equipmentCondition == "Down" }
     val transitTokens = viewModel.shippingTokens.count { it.status == "IN-TRANSIT" }
     val workLogs = viewModel.workLogs
@@ -125,7 +125,7 @@ fun DashboardScreen(
                             )
                             Text(
                                 if (pendingCommands > 0) "$pendingCommands pending command(s) • Share PDFs & Call"
-                                else "Instructions, ACK replies, Phone Call & PDF Sharing",
+                                else "${viewModel.teamContacts.size} Contact(s) • Instructions, ACK & PDF Sharing",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = if (pendingCommands > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -199,7 +199,7 @@ fun DashboardScreen(
                 EmptyStateCard(
                     icon = Icons.Default.FactCheck,
                     title = "Clean Operational Slate",
-                    subtitle = "Start by adding Equipment, logging Stock Received, recording Equipment Status, or messaging your team in Command Chat."
+                    subtitle = "Start by adding Equipment, logging Materials Resived, recording Equipment Status, or opening Command Chat."
                 )
             }
         } else {

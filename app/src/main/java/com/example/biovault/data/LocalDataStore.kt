@@ -8,17 +8,18 @@ import java.io.File
 
 data class PersistedAppState(
     val equipment: List<EquipmentItem> = emptyList(),
-    val stockItems: List<StockItem> = emptyList(),
-    val stockTransactions: List<StockTransaction> = emptyList(),
+    val stockReceived: List<StockReceivedRecord> = emptyList(),
+    val stockGiven: List<StockGivenRecord> = emptyList(),
     val statusLogs: List<StatusLogItem> = emptyList(),
     val shippingTokens: List<ShippingToken> = emptyList(),
     val workLogs: List<WorkLogEntry> = emptyList(),
     val teamContacts: List<TeamContact> = emptyList(),
-    val chatMessages: List<ChatMessage> = emptyList()
+    val chatMessages: List<ChatMessage> = emptyList(),
+    val lastDailyDocDate: String = ""
 )
 
 class LocalDataStore(context: Context) {
-    private val storeFile = File(context.applicationContext.filesDir, "biovault_store_v2.json")
+    private val storeFile = File(context.applicationContext.filesDir, "biovault_store_v3.json")
 
     @Synchronized
     fun load(): PersistedAppState {
@@ -43,34 +44,32 @@ class LocalDataStore(context: Context) {
                         lastSyncError = o.optString("lastSyncError", "")
                     )
                 },
-                stockItems = parseList(root.optJSONArray("stockItems")) { o ->
-                    StockItem(
+                stockReceived = parseList(root.optJSONArray("stockReceived")) { o ->
+                    StockReceivedRecord(
                         id = o.optString("id"),
+                        sNo = o.optInt("sNo", 1),
                         department = o.optString("department"),
-                        productName = o.optString("productName"),
                         vendor = o.optString("vendor"),
                         contactPerson = o.optString("contactPerson"),
                         contactNumber = o.optString("contactNumber"),
-                        receivedQty = o.optInt("receivedQty", 0),
-                        givenQty = o.optInt("givenQty", 0),
-                        lastIssuedTo = o.optString("lastIssuedTo"),
-                        lastUpdated = o.optString("lastUpdated"),
-                        notes = o.optString("notes"),
+                        product = o.optString("product"),
+                        quantity = o.optInt("quantity", 0),
+                        receivedDate = o.optString("receivedDate"),
                         syncState = o.optString("syncState", "Pending / Retry"),
                         lastSyncError = o.optString("lastSyncError", "")
                     )
                 },
-                stockTransactions = parseList(root.optJSONArray("stockTransactions")) { o ->
-                    StockTransaction(
+                stockGiven = parseList(root.optJSONArray("stockGiven")) { o ->
+                    StockGivenRecord(
                         id = o.optString("id"),
-                        stockId = o.optString("stockId"),
-                        productName = o.optString("productName"),
+                        sNo = o.optInt("sNo", 1),
+                        equipment = o.optString("equipment"),
                         department = o.optString("department"),
-                        type = o.optString("type", "RECEIVED"),
                         quantity = o.optInt("quantity", 0),
-                        partyName = o.optString("partyName"),
-                        contactNumber = o.optString("contactNumber"),
-                        date = o.optString("date")
+                        givenOn = o.optString("givenOn"),
+                        receivedBy = o.optString("receivedBy"),
+                        syncState = o.optString("syncState", "Pending / Retry"),
+                        lastSyncError = o.optString("lastSyncError", "")
                     )
                 },
                 statusLogs = parseList(root.optJSONArray("statusLogs")) { o ->
@@ -116,6 +115,7 @@ class LocalDataStore(context: Context) {
                         id = o.optString("id"),
                         dateTime = o.optString("dateTime"),
                         date = o.optString("date"),
+                        docDate = o.optString("docDate"),
                         department = o.optString("department"),
                         user = o.optString("user"),
                         role = o.optString("role"),
@@ -132,9 +132,11 @@ class LocalDataStore(context: Context) {
                     TeamContact(
                         id = o.optString("id"),
                         name = o.optString("name"),
+                        email = o.optString("email"),
                         role = o.optString("role"),
                         hospital = o.optString("hospital"),
-                        phoneNumber = o.optString("phoneNumber")
+                        phoneNumber = o.optString("phoneNumber"),
+                        isRegisteredEngineer = o.optBoolean("isRegisteredEngineer", false)
                     )
                 },
                 chatMessages = parseList(root.optJSONArray("chatMessages")) { o ->
@@ -153,7 +155,8 @@ class LocalDataStore(context: Context) {
                         ackTime = o.optString("ackTime"),
                         syncState = o.optString("syncState", "Pending / Retry")
                     )
-                }
+                },
+                lastDailyDocDate = root.optString("lastDailyDocDate", "")
             )
         } catch (t: Throwable) {
             Log.e("LocalDataStore", "Failed to load local store; returning empty state", t)
@@ -165,6 +168,7 @@ class LocalDataStore(context: Context) {
     fun save(state: PersistedAppState) {
         try {
             val root = JSONObject().apply {
+                put("lastDailyDocDate", state.lastDailyDocDate)
                 put("equipment", JSONArray().apply {
                     state.equipment.forEach { e ->
                         put(JSONObject().apply {
@@ -181,37 +185,35 @@ class LocalDataStore(context: Context) {
                         })
                     }
                 })
-                put("stockItems", JSONArray().apply {
-                    state.stockItems.forEach { s ->
+                put("stockReceived", JSONArray().apply {
+                    state.stockReceived.forEach { s ->
                         put(JSONObject().apply {
                             put("id", s.id)
+                            put("sNo", s.sNo)
                             put("department", s.department)
-                            put("productName", s.productName)
                             put("vendor", s.vendor)
                             put("contactPerson", s.contactPerson)
                             put("contactNumber", s.contactNumber)
-                            put("receivedQty", s.receivedQty)
-                            put("givenQty", s.givenQty)
-                            put("lastIssuedTo", s.lastIssuedTo)
-                            put("lastUpdated", s.lastUpdated)
-                            put("notes", s.notes)
+                            put("product", s.product)
+                            put("quantity", s.quantity)
+                            put("receivedDate", s.receivedDate)
                             put("syncState", s.syncState)
                             put("lastSyncError", s.lastSyncError)
                         })
                     }
                 })
-                put("stockTransactions", JSONArray().apply {
-                    state.stockTransactions.forEach { t ->
+                put("stockGiven", JSONArray().apply {
+                    state.stockGiven.forEach { g ->
                         put(JSONObject().apply {
-                            put("id", t.id)
-                            put("stockId", t.stockId)
-                            put("productName", t.productName)
-                            put("department", t.department)
-                            put("type", t.type)
-                            put("quantity", t.quantity)
-                            put("partyName", t.partyName)
-                            put("contactNumber", t.contactNumber)
-                            put("date", t.date)
+                            put("id", g.id)
+                            put("sNo", g.sNo)
+                            put("equipment", g.equipment)
+                            put("department", g.department)
+                            put("quantity", g.quantity)
+                            put("givenOn", g.givenOn)
+                            put("receivedBy", g.receivedBy)
+                            put("syncState", g.syncState)
+                            put("lastSyncError", g.lastSyncError)
                         })
                     }
                 })
@@ -263,6 +265,7 @@ class LocalDataStore(context: Context) {
                             put("id", w.id)
                             put("dateTime", w.dateTime)
                             put("date", w.date)
+                            put("docDate", w.docDate)
                             put("department", w.department)
                             put("user", w.user)
                             put("role", w.role)
@@ -281,9 +284,11 @@ class LocalDataStore(context: Context) {
                         put(JSONObject().apply {
                             put("id", c.id)
                             put("name", c.name)
+                            put("email", c.email)
                             put("role", c.role)
                             put("hospital", c.hospital)
                             put("phoneNumber", c.phoneNumber)
+                            put("isRegisteredEngineer", c.isRegisteredEngineer)
                         })
                     }
                 })

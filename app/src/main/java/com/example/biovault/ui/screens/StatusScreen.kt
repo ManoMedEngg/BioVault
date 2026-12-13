@@ -15,6 +15,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -24,11 +25,16 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.example.biovault.data.EquipmentItem
+import com.example.biovault.data.PdfColumn
+import com.example.biovault.data.PdfExportHelper
 import com.example.biovault.data.StatusLogItem
 import com.example.biovault.ui.components.*
 import com.example.biovault.viewmodel.BioVaultViewModel
+import kotlinx.coroutines.launch
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.*
@@ -37,16 +43,18 @@ import java.util.*
 @Composable
 fun StatusScreen(viewModel: BioVaultViewModel) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val user = viewModel.currentUser
     val isSenior = user?.role == "Senior Engineer"
 
     var selectedDept by remember { mutableStateOf("All Departments") }
     var sortByDeptAZ by remember { mutableStateOf(false) }
 
-    var showAddDialog by remember { mutableStateOf(false) }
+    var showAddDialog by rememberSaveable { mutableStateOf(false) }
     var selectedLightboxUrl by remember { mutableStateOf<String?>(null) }
     var commentDialogLogId by remember { mutableStateOf<String?>(null) }
     var pendingDeleteLog by remember { mutableStateOf<StatusLogItem?>(null) }
+    var showExportMenu by remember { mutableStateOf(false) }
 
     val availableDepartments = remember(viewModel.statusLogs) {
         viewModel.statusLogs.map { it.department }.distinct()
@@ -68,16 +76,64 @@ fun StatusScreen(viewModel: BioVaultViewModel) {
             TopAppBar(
                 title = { Text("Equipment Status (${filteredLogs.size})") },
                 actions = {
-                    IconButton(onClick = {
-                        val csv = buildString {
-                            appendLine("Log ID,Date Time,Activity Type,Department,Equipment Name,Asset Code,Condition,Issue / Work Done,Spare Parts,Next Due Date")
-                            filteredLogs.forEach {
-                                appendLine("${it.logId},${it.dateTime},${it.activityType},\"${it.department}\",\"${it.equipmentName}\",${it.assetCode},${it.equipmentCondition},\"${it.issueOrWorkDone}\",\"${it.sparePartsUsed}\",${it.nextDueDate}")
-                            }
+                    Box {
+                        IconButton(onClick = { showExportMenu = true }) {
+                            Icon(Icons.Default.Download, contentDescription = "Export Breakdown History")
                         }
-                        exportToCsvIntent(context, "Equipment_Status_Logs", csv)
-                    }) {
-                        Icon(Icons.Default.Download, contentDescription = "Export CSV")
+                        DropdownMenu(expanded = showExportMenu, onDismissRequest = { showExportMenu = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Download PDF (Downloads)") },
+                                leadingIcon = { Icon(Icons.Default.PictureAsPdf, contentDescription = null) },
+                                onClick = {
+                                    showExportMenu = false
+                                    scope.launch {
+                                        PdfExportHelper.exportTablePdfAndOpen(
+                                            context = context,
+                                            filePrefix = "BioVault_Breakdown_Status",
+                                            reportTitle = "Breakdown & Status History ($selectedDept)",
+                                            hospitalName = user?.hospitalLocation ?: "Sholingur Hospital",
+                                            engineerName = user?.fullName ?: "",
+                                            columns = listOf(
+                                                PdfColumn("Log ID", 1.6f),
+                                                PdfColumn("Date/Time", 1.5f),
+                                                PdfColumn("Dept", 1.5f),
+                                                PdfColumn("Equipment", 2.0f),
+                                                PdfColumn("Cond.", 1.1f),
+                                                PdfColumn("Work / Fault", 2.8f)
+                                            ),
+                                            rows = filteredLogs.map { log ->
+                                                listOf(
+                                                    log.logId,
+                                                    log.dateTime,
+                                                    log.department,
+                                                    "${log.activityType}: ${log.equipmentName} (${log.assetCode})",
+                                                    log.equipmentCondition,
+                                                    log.issueOrWorkDone
+                                                )
+                                            },
+                                            summaryChips = listOf(
+                                                "Total Logs" to filteredLogs.size.toString(),
+                                                "Down Units" to filteredLogs.count { it.equipmentCondition == "Down" }.toString()
+                                            )
+                                        )
+                                    }
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Share CSV") },
+                                leadingIcon = { Icon(Icons.Default.TableChart, contentDescription = null) },
+                                onClick = {
+                                    showExportMenu = false
+                                    val csv = buildString {
+                                        appendLine("Log ID,Date Time,Activity Type,Department,Equipment Name,Asset Code,Condition,Issue / Work Done,Spare Parts,Next Due Date")
+                                        filteredLogs.forEach {
+                                            appendLine("${it.logId},${it.dateTime},${it.activityType},\"${it.department}\",\"${it.equipmentName}\",${it.assetCode},${it.equipmentCondition},\"${it.issueOrWorkDone}\",\"${it.sparePartsUsed}\",${it.nextDueDate}")
+                                        }
+                                    }
+                                    exportToCsvIntent(context, "Equipment_Status_Logs", csv)
+                                }
+                            )
+                        }
                     }
                 }
             )
@@ -212,6 +268,7 @@ fun StatusScreen(viewModel: BioVaultViewModel) {
     if (showAddDialog) {
         AddStatusLogDialog(
             equipmentList = viewModel.equipmentList,
+            onBeforeExternalPicker = { viewModel.markExternalPickerLaunched() },
             onDismiss = { showAddDialog = false },
             onSave = { log, uris ->
                 viewModel.addStatusLogWithPhotos(log, uris)
@@ -266,34 +323,47 @@ fun StatusScreen(viewModel: BioVaultViewModel) {
 @Composable
 fun AddStatusLogDialog(
     equipmentList: List<EquipmentItem>,
+    onBeforeExternalPicker: () -> Unit,
     onDismiss: () -> Unit,
     onSave: (StatusLogItem, List<Uri>) -> Unit
 ) {
-    var activityType by remember { mutableStateOf("Breakdown") }
-    var condition by remember { mutableStateOf("Down") }
-    var dept by remember { mutableStateOf("") }
-    var eqName by remember { mutableStateOf("") }
-    var assetCode by remember { mutableStateOf("") }
-    var serialNumber by remember { mutableStateOf("") }
-    var issue by remember { mutableStateOf("") }
-    var parts by remember { mutableStateOf("") }
-    var nextDue by remember { mutableStateOf("") }
-    var attachedUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
+    var activityType by rememberSaveable { mutableStateOf("Breakdown") }
+    var condition by rememberSaveable { mutableStateOf("Down") }
+    var dept by rememberSaveable { mutableStateOf("") }
+    var eqName by rememberSaveable { mutableStateOf("") }
+    var assetCode by rememberSaveable { mutableStateOf("") }
+    var serialNumber by rememberSaveable { mutableStateOf("") }
+    var issue by rememberSaveable { mutableStateOf("") }
+    var parts by rememberSaveable { mutableStateOf("") }
+    var nextDue by rememberSaveable { mutableStateOf("") }
+    var attachedUriStrings by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
     val activities = listOf("Breakdown", "General Check", "PM", "Calibration", "Installation")
     val conditions = listOf("Working", "Under Observation", "Down")
 
-    AlertDialog(
+    Dialog(
         onDismissRequest = onDismiss,
-        title = { Text("Log Equipment Status") },
-        text = {
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth(0.94f)
+                .widthIn(max = 540.dp)
+                .imePadding(),
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 8.dp
+        ) {
             Column(
                 modifier = Modifier
-                    .heightIn(max = 470.dp)
+                    .padding(20.dp)
+                    .heightIn(max = 620.dp)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                Text("Log Equipment Status", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+
                 Text("Activity Type", style = MaterialTheme.typography.labelMedium)
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -333,12 +403,12 @@ fun AddStatusLogDialog(
 
                 DepartmentSelectorDropdown(
                     selectedDepartment = dept,
-                    onDepartmentSelected = { dept = it; errorMsg = null }
+                    onDepartmentSelected = { dept = it }
                 )
 
                 OutlinedTextField(
                     value = eqName,
-                    onValueChange = { eqName = it; errorMsg = null },
+                    onValueChange = { eqName = it },
                     label = { Text("Equipment Name *") },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true
@@ -352,7 +422,7 @@ fun AddStatusLogDialog(
                     singleLine = true
                 )
 
-                Text("Equipment Condition", style = MaterialTheme.typography.labelMedium)
+                Text("Severity / Condition", style = MaterialTheme.typography.labelMedium)
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -364,8 +434,8 @@ fun AddStatusLogDialog(
 
                 OutlinedTextField(
                     value = issue,
-                    onValueChange = { issue = it; errorMsg = null },
-                    label = { Text("Issue / Work Done *") },
+                    onValueChange = { issue = it },
+                    label = { Text("Fault / Action Taken / Work Done *") },
                     modifier = Modifier.fillMaxWidth(),
                     minLines = 2
                 )
@@ -381,54 +451,64 @@ fun AddStatusLogDialog(
                 OutlinedTextField(
                     value = nextDue,
                     onValueChange = { nextDue = it },
-                    label = { Text("Next Due Date (YYYY-MM-DD, Optional)") },
+                    label = { Text("Next Due Date (DD-MM-YYYY, Optional)") },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true
                 )
 
                 PhotoAttachmentSection(
-                    attachedUris = attachedUris,
-                    onAddUris = { added -> attachedUris = attachedUris + added },
-                    onRemoveUri = { removed -> attachedUris = attachedUris.filterNot { it == removed } },
+                    attachedUriStrings = attachedUriStrings,
+                    onAddUriStrings = { added ->
+                        attachedUriStrings = (attachedUriStrings + added).distinct()
+                    },
+                    onRemoveUriString = { removed ->
+                        attachedUriStrings = attachedUriStrings.filterNot { it == removed }
+                    },
+                    onBeforeExternalPicker = onBeforeExternalPicker,
                     allowMultiple = true
                 )
 
                 if (errorMsg != null) {
                     Text(errorMsg!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 }
-            }
-        },
-        confirmButton = {
-            Button(onClick = {
-                when {
-                    dept.isBlank() -> errorMsg = "Select a Department."
-                    eqName.isBlank() -> errorMsg = "Enter Equipment Name."
-                    issue.isBlank() -> errorMsg = "Enter Issue / Work Done."
-                    else -> {
-                        val timeStr = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date())
-                        onSave(
-                            StatusLogItem(
-                                id = "",
-                                logId = "",
-                                dateTime = timeStr,
-                                activityType = activityType,
-                                department = dept.trim(),
-                                equipmentName = eqName.trim(),
-                                assetCode = assetCode.trim(),
-                                serialNumber = serialNumber.trim(),
-                                equipmentCondition = condition,
-                                issueOrWorkDone = issue.trim(),
-                                sparePartsUsed = parts.trim(),
-                                nextDueDate = nextDue.trim(),
-                                photoUrls = emptyList(),
-                                seniorComment = ""
-                            ),
-                            attachedUris
-                        )
-                    }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    TextButton(onClick = onDismiss) { Text("Cancel") }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Button(onClick = {
+                        when {
+                            dept.isBlank() -> errorMsg = "Select a Department."
+                            eqName.isBlank() -> errorMsg = "Enter Equipment Name."
+                            issue.isBlank() -> errorMsg = "Enter Fault / Work Done."
+                            else -> {
+                                val timeStr = SimpleDateFormat("dd-MM-yyyy HH:mm", Locale.getDefault()).format(Date())
+                                onSave(
+                                    StatusLogItem(
+                                        id = "",
+                                        logId = "",
+                                        dateTime = timeStr,
+                                        activityType = activityType,
+                                        department = dept.trim(),
+                                        equipmentName = eqName.trim(),
+                                        assetCode = assetCode.trim(),
+                                        serialNumber = serialNumber.trim(),
+                                        equipmentCondition = condition,
+                                        issueOrWorkDone = issue.trim(),
+                                        sparePartsUsed = parts.trim(),
+                                        nextDueDate = nextDue.trim(),
+                                        photoUrls = emptyList(),
+                                        seniorComment = ""
+                                    ),
+                                    attachedUriStrings.map { Uri.parse(it) }
+                                )
+                            }
+                        }
+                    }) { Text("Submit & Upload") }
                 }
-            }) { Text("Submit & Upload") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
-    )
+            }
+        }
+    }
 }

@@ -36,6 +36,7 @@ import kotlinx.coroutines.launch
 fun EquipmentScreen(viewModel: BioVaultViewModel) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val isSenior = viewModel.isSeniorEngineer
 
     var searchQuery by remember { mutableStateOf("") }
     var selectedDept by remember { mutableStateOf("All Departments") }
@@ -135,11 +136,13 @@ fun EquipmentScreen(viewModel: BioVaultViewModel) {
             )
         },
         floatingActionButton = {
-            FloatingActionButton(
-                onClick = { showAddDialog = true },
-                modifier = Modifier.testTag("add_equipment_fab")
-            ) {
-                Icon(Icons.Default.Add, contentDescription = "Add Equipment")
+            if (!isSenior) {
+                FloatingActionButton(
+                    onClick = { showAddDialog = true },
+                    modifier = Modifier.testTag("add_equipment_fab")
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = "Add Equipment")
+                }
             }
         }
     ) { padding ->
@@ -196,7 +199,11 @@ fun EquipmentScreen(viewModel: BioVaultViewModel) {
                 EmptyStateCard(
                     icon = Icons.Default.Devices,
                     title = "No Equipment Recorded Yet",
-                    subtitle = "Tap + to add hospital equipment with its mandatory Department and sync directly to Google Sheets."
+                    subtitle = if (isSenior) {
+                        "Read-only view. Equipment added by Junior Engineers will appear here."
+                    } else {
+                        "Tap + to add hospital equipment with its mandatory Department and sync directly to Google Sheets."
+                    }
                 )
             } else {
                 LazyColumn(
@@ -257,22 +264,24 @@ fun EquipmentScreen(viewModel: BioVaultViewModel) {
                                 ItemSyncBadge(
                                     syncState = eq.syncState,
                                     errorText = eq.lastSyncError,
-                                    onRetry = { viewModel.retryEquipmentSync(eq.id) }
+                                    onRetry = if (isSenior) null else ({ viewModel.retryEquipmentSync(eq.id) })
                                 )
 
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.End
-                                ) {
-                                    TextButton(onClick = { editingEquipment = eq }) {
-                                        Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text("Edit")
-                                    }
-                                    TextButton(onClick = { pendingDeleteEquipment = eq }) {
-                                        Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text("Delete", color = MaterialTheme.colorScheme.error)
+                                if (!isSenior) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.End
+                                    ) {
+                                        TextButton(onClick = { editingEquipment = eq }) {
+                                            Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text("Edit")
+                                        }
+                                        TextButton(onClick = { pendingDeleteEquipment = eq }) {
+                                            Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text("Delete", color = MaterialTheme.colorScheme.error)
+                                        }
                                     }
                                 }
                             }
@@ -283,7 +292,7 @@ fun EquipmentScreen(viewModel: BioVaultViewModel) {
         }
     }
 
-    if (showAddDialog) {
+    if (!isSenior && showAddDialog) {
         EquipmentFormDialog(
             initial = null,
             onDismiss = { showAddDialog = false },
@@ -294,27 +303,29 @@ fun EquipmentScreen(viewModel: BioVaultViewModel) {
         )
     }
 
-    editingEquipment?.let { target ->
-        EquipmentFormDialog(
-            initial = target,
-            onDismiss = { editingEquipment = null },
-            onSave = { updated ->
-                viewModel.updateEquipment(updated)
-                editingEquipment = null
-            }
-        )
-    }
+    if (!isSenior) {
+        editingEquipment?.let { target ->
+            EquipmentFormDialog(
+                initial = target,
+                onDismiss = { editingEquipment = null },
+                onSave = { updated ->
+                    viewModel.updateEquipment(updated)
+                    editingEquipment = null
+                }
+            )
+        }
 
-    pendingDeleteEquipment?.let { eq ->
-        ConfirmDeleteDialog(
-            title = "Delete Equipment",
-            itemLabel = "${eq.equipmentName} (${eq.assetCode})",
-            onConfirm = {
-                viewModel.deleteEquipment(eq.id)
-                pendingDeleteEquipment = null
-            },
-            onDismiss = { pendingDeleteEquipment = null }
-        )
+        pendingDeleteEquipment?.let { eq ->
+            ConfirmDeleteDialog(
+                title = "Delete Equipment",
+                itemLabel = "${eq.equipmentName} (${eq.assetCode})",
+                onConfirm = {
+                    viewModel.deleteEquipment(eq.id)
+                    pendingDeleteEquipment = null
+                },
+                onDismiss = { pendingDeleteEquipment = null }
+            )
+        }
     }
 }
 

@@ -24,6 +24,7 @@ import com.example.biovault.viewmodel.BioVaultViewModel
 @Composable
 fun ShippingScreen(viewModel: BioVaultViewModel) {
     val context = LocalContext.current
+    val isSenior = viewModel.isSeniorEngineer
     var showDispatchDialog by remember { mutableStateOf(false) }
     var receiveDialogTokenId by remember { mutableStateOf<String?>(null) }
     var pendingDeleteToken by remember { mutableStateOf<ShippingToken?>(null) }
@@ -48,8 +49,10 @@ fun ShippingScreen(viewModel: BioVaultViewModel) {
             )
         },
         floatingActionButton = {
-            FloatingActionButton(onClick = { showDispatchDialog = true }) {
-                Icon(Icons.Default.LocalShipping, contentDescription = "Dispatch Equipment")
+            if (!isSenior) {
+                FloatingActionButton(onClick = { showDispatchDialog = true }) {
+                    Icon(Icons.Default.LocalShipping, contentDescription = "Dispatch Equipment")
+                }
             }
         }
     ) { padding ->
@@ -64,7 +67,11 @@ fun ShippingScreen(viewModel: BioVaultViewModel) {
                 EmptyStateCard(
                     icon = Icons.Default.LocalShipping,
                     title = "No Shipping Tokens Yet",
-                    subtitle = "Tap the truck icon to generate an inter-hospital dispatch token between Sholingur and Thiruthani."
+                    subtitle = if (isSenior) {
+                        "Read-only view. Inter-hospital shipping tokens dispatched by Junior Engineers will appear here."
+                    } else {
+                        "Tap the truck icon to generate an inter-hospital dispatch token between Sholingur and Thiruthani."
+                    }
                 )
             } else {
                 LazyColumn(
@@ -119,14 +126,16 @@ fun ShippingScreen(viewModel: BioVaultViewModel) {
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text("Sent: ${token.sentDateTime}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        if (isInTransit) {
-                                            Button(onClick = { receiveDialogTokenId = token.tokenNumber }) {
-                                                Text("Mark Received")
+                                    if (!isSenior) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            if (isInTransit) {
+                                                Button(onClick = { receiveDialogTokenId = token.tokenNumber }) {
+                                                    Text("Mark Received")
+                                                }
                                             }
-                                        }
-                                        IconButton(onClick = { pendingDeleteToken = token }) {
-                                            Icon(Icons.Default.Delete, contentDescription = "Delete Token", tint = MaterialTheme.colorScheme.error)
+                                            IconButton(onClick = { pendingDeleteToken = token }) {
+                                                Icon(Icons.Default.Delete, contentDescription = "Delete Token", tint = MaterialTheme.colorScheme.error)
+                                            }
                                         }
                                     }
                                 }
@@ -138,7 +147,7 @@ fun ShippingScreen(viewModel: BioVaultViewModel) {
         }
     }
 
-    if (showDispatchDialog) {
+    if (!isSenior && showDispatchDialog) {
         DispatchTokenDialog(
             onDismiss = { showDispatchDialog = false },
             onSave = { token ->
@@ -148,7 +157,7 @@ fun ShippingScreen(viewModel: BioVaultViewModel) {
         )
     }
 
-    if (receiveDialogTokenId != null) {
+    if (!isSenior && receiveDialogTokenId != null) {
         var queriesText by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { receiveDialogTokenId = null },
@@ -176,16 +185,18 @@ fun ShippingScreen(viewModel: BioVaultViewModel) {
         )
     }
 
-    pendingDeleteToken?.let { token ->
-        ConfirmDeleteDialog(
-            title = "Delete Shipping Token",
-            itemLabel = "${token.tokenNumber} - ${token.equipmentName}",
-            onConfirm = {
-                viewModel.deleteShippingToken(token.id)
-                pendingDeleteToken = null
-            },
-            onDismiss = { pendingDeleteToken = null }
-        )
+    if (!isSenior) {
+        pendingDeleteToken?.let { token ->
+            ConfirmDeleteDialog(
+                title = "Delete Shipping Token",
+                itemLabel = "${token.tokenNumber} - ${token.equipmentName}",
+                onConfirm = {
+                    viewModel.deleteShippingToken(token.id)
+                    pendingDeleteToken = null
+                },
+                onDismiss = { pendingDeleteToken = null }
+            )
+        }
     }
 }
 

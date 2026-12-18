@@ -482,6 +482,92 @@ fun dialPhoneNumber(context: Context, phoneNumber: String) {
     }
 }
 
+fun startVideoCall(
+    context: Context,
+    contactName: String? = null,
+    meetingUrl: String? = null,
+    onFeedback: (String) -> Unit = {}
+) {
+    val customUrl = meetingUrl?.trim().orEmpty()
+    if (customUrl.isNotBlank()) {
+        val normalizedUrl = if (customUrl.startsWith("http://") || customUrl.startsWith("https://")) {
+            customUrl
+        } else {
+            "https://$customUrl"
+        }
+        try {
+            val viewIntent = Intent(Intent.ACTION_VIEW, Uri.parse(normalizedUrl)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(Intent.createChooser(viewIntent, "Join Video Call"))
+            onFeedback(if (!contactName.isNullOrBlank()) "Opening video meeting for $contactName" else "Opening video meeting")
+            return
+        } catch (_: Exception) {
+            onFeedback("No video-call or browser app found to open this meeting link.")
+            return
+        }
+    }
+
+    try {
+        val meetIntent = context.packageManager.getLaunchIntentForPackage("com.google.android.apps.meetings")
+        if (meetIntent != null) {
+            meetIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(meetIntent)
+            onFeedback(
+                if (!contactName.isNullOrBlank()) "Launching Google Meet for $contactName"
+                else "Launching Google Meet"
+            )
+            return
+        }
+    } catch (e: Exception) {
+        // Fall through to browser/chooser fallback below
+    }
+
+    try {
+        val fallbackIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://meet.google.com/new")).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(Intent.createChooser(fallbackIntent, "Start Video Call"))
+        onFeedback(
+            if (!contactName.isNullOrBlank()) "Opening video call link for $contactName"
+            else "Google Meet app not installed — opening video call chooser"
+        )
+    } catch (_: ActivityNotFoundException) {
+        onFeedback("No video-call app (such as Google Meet) is installed on this device.")
+    } catch (e: Exception) {
+        onFeedback("Unable to start video call: ${e.localizedMessage ?: "No compatible app found"}")
+    }
+}
+
+@Composable
+fun ReadOnlySeniorBadge(modifier: Modifier = Modifier) {
+    Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        shape = RoundedCornerShape(12.dp),
+        modifier = modifier.testTag("senior_readonly_badge")
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.Visibility,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.size(14.dp)
+            )
+            Text(
+                text = "Read-Only (Senior View)",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1
+            )
+        }
+    }
+}
+
 fun openOrSharePdf(context: Context, filePath: String, displayName: String, shareMode: Boolean) {
     val file = File(filePath)
     if (!file.exists()) {

@@ -36,7 +36,9 @@ import com.example.biovault.ui.components.ConfirmDeleteDialog
 import com.example.biovault.ui.components.EmptyStateCard
 import com.example.biovault.ui.components.dialPhoneNumber
 import com.example.biovault.ui.components.openOrSharePdf
+import com.example.biovault.ui.components.startVideoCall
 import com.example.biovault.viewmodel.BioVaultViewModel
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -45,7 +47,10 @@ fun TeamCommandChatScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
     val user = viewModel.currentUser
+    val isSenior = viewModel.isSeniorEngineer
     val listState = rememberLazyListState()
 
     var messageText by rememberSaveable { mutableStateOf("") }
@@ -55,13 +60,14 @@ fun TeamCommandChatScreen(
 
     var showAddContactDialog by remember { mutableStateOf(false) }
     var showQuickDialDialog by remember { mutableStateOf(false) }
+    var showVideoCallDialog by remember { mutableStateOf(false) }
     var pendingDeleteMessage by remember { mutableStateOf<ChatMessage?>(null) }
     var pendingDeleteContact by remember { mutableStateOf<TeamContact?>(null) }
 
     val pdfPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
-        if (uri != null) {
+        if (uri != null && isSenior) {
             pendingPdfUriString = uri.toString()
         }
     }
@@ -80,8 +86,31 @@ fun TeamCommandChatScreen(
         }
     }
 
+    fun launchVoiceCall(phone: String) {
+        if (!viewModel.canStartVoiceOrVideoCall()) {
+            scope.launch { snackbarHostState.showSnackbar("Only Senior Engineer can send messages or start calls") }
+            return
+        }
+        dialPhoneNumber(context, phone)
+    }
+
+    fun launchVideoCall(contactName: String? = null, meetingUrl: String? = null) {
+        if (!viewModel.canStartVoiceOrVideoCall()) {
+            scope.launch { snackbarHostState.showSnackbar("Only Senior Engineer can send messages or start calls") }
+            return
+        }
+        startVideoCall(
+            context = context,
+            contactName = contactName,
+            meetingUrl = meetingUrl
+        ) { feedback ->
+            scope.launch { snackbarHostState.showSnackbar(feedback) }
+        }
+    }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
             TopAppBar(
                 navigationIcon = {
@@ -92,21 +121,42 @@ fun TeamCommandChatScreen(
                 title = {
                     Column {
                         Text("Team Command Chat", fontWeight = FontWeight.Bold, maxLines = 1)
-                        Text("${viewModel.teamContacts.size} Contact(s) • Sholingur <-> Thiruthani", style = MaterialTheme.typography.labelSmall)
+                        Text(
+                            text = "${viewModel.teamContacts.size} Contact(s) • ${if (isSenior) "Senior Command & Calls" else "Junior Read & ACK"}",
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 },
                 actions = {
-                    IconButton(
-                        onClick = { showAddContactDialog = true },
-                        modifier = Modifier.testTag("chat_add_contact_button")
-                    ) {
-                        Icon(Icons.Default.PersonAdd, contentDescription = "Add Team Contact")
-                    }
-                    IconButton(
-                        onClick = { showQuickDialDialog = true },
-                        modifier = Modifier.testTag("chat_call_button")
-                    ) {
-                        Icon(Icons.Default.Call, contentDescription = "Call Team Member")
+                    if (isSenior) {
+                        IconButton(
+                            onClick = { showAddContactDialog = true },
+                            modifier = Modifier.testTag("chat_add_contact_button")
+                        ) {
+                            Icon(Icons.Default.PersonAdd, contentDescription = "Add Team Contact")
+                        }
+                        IconButton(
+                            onClick = {
+                                if (viewModel.canStartVoiceOrVideoCall()) {
+                                    showQuickDialDialog = true
+                                }
+                            },
+                            modifier = Modifier.testTag("chat_voice_call_button")
+                        ) {
+                            Icon(Icons.Default.Call, contentDescription = "Voice Call Team Member")
+                        }
+                        IconButton(
+                            onClick = {
+                                if (viewModel.canStartVoiceOrVideoCall()) {
+                                    showVideoCallDialog = true
+                                }
+                            },
+                            modifier = Modifier.testTag("chat_video_call_button")
+                        ) {
+                            Icon(Icons.Default.Videocam, contentDescription = "Video Call Team Member")
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -124,7 +174,7 @@ fun TeamCommandChatScreen(
                 .padding(padding)
                 .imePadding()
         ) {
-            // Registered Team & Saved Contacts Directory Bar
+            // Registered Team & Saved Contacts Directory Cards
             Surface(
                 color = MaterialTheme.colorScheme.surface,
                 tonalElevation = 2.dp,
@@ -138,45 +188,85 @@ fun TeamCommandChatScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    AssistChip(
-                        onClick = { showQuickDialDialog = true },
-                        leadingIcon = { Icon(Icons.Default.Call, contentDescription = null, tint = Color(0xFF10B981), modifier = Modifier.size(16.dp)) },
-                        label = { Text("Directory (${viewModel.teamContacts.size})") }
-                    )
-                    AssistChip(
-                        onClick = { showAddContactDialog = true },
-                        leadingIcon = { Icon(Icons.Default.PersonAdd, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                        label = { Text("+ Contact") }
-                    )
+                    if (isSenior) {
+                        AssistChip(
+                            onClick = { showQuickDialDialog = true },
+                            leadingIcon = { Icon(Icons.Default.Call, contentDescription = null, tint = Color(0xFF10B981), modifier = Modifier.size(16.dp)) },
+                            label = { Text("Voice (${viewModel.teamContacts.size})") }
+                        )
+                        AssistChip(
+                            onClick = { showVideoCallDialog = true },
+                            leadingIcon = { Icon(Icons.Default.Videocam, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp)) },
+                            label = { Text("Video Call") }
+                        )
+                        AssistChip(
+                            onClick = { showAddContactDialog = true },
+                            leadingIcon = { Icon(Icons.Default.PersonAdd, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                            label = { Text("+ Contact") }
+                        )
+                    }
+
                     viewModel.teamContacts.forEach { contact ->
                         val shortRole = if (contact.role.contains("Senior", ignoreCase = true)) "Senior" else if (contact.role.contains("Junior", ignoreCase = true)) "Junior" else contact.role
                         val shortHosp = contact.hospital.substringBefore(" ")
-                        InputChip(
-                            selected = contact.isRegisteredEngineer,
-                            onClick = { dialPhoneNumber(context, contact.phoneNumber) },
-                            leadingIcon = {
-                                Icon(
-                                    Icons.Default.Call,
-                                    contentDescription = "Call ${contact.name}",
-                                    tint = Color(0xFF10B981),
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            },
-                            trailingIcon = {
-                                if (!contact.isRegisteredEngineer) {
-                                    Icon(
-                                        Icons.Default.Close,
-                                        contentDescription = "Remove Contact",
-                                        modifier = Modifier
-                                            .size(16.dp)
-                                            .clickable { pendingDeleteContact = contact }
+                        Surface(
+                            color = if (contact.isRegisteredEngineer) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f) else MaterialTheme.colorScheme.surfaceVariant,
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Column {
+                                    Text(
+                                        text = "${contact.name} • $shortRole",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1
+                                    )
+                                    Text(
+                                        text = "$shortHosp • ${contact.phoneNumber.ifBlank { "No number" }}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1
                                     )
                                 }
-                            },
-                            label = {
-                                Text("${contact.name} • $shortRole ($shortHosp)", maxLines = 1)
+                                if (isSenior) {
+                                    IconButton(
+                                        onClick = { launchVoiceCall(contact.phoneNumber) },
+                                        modifier = Modifier.testTag("contact_voice_call_${contact.id}")
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Call,
+                                            contentDescription = "Voice Call ${contact.name}",
+                                            tint = Color(0xFF10B981),
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { launchVideoCall(contactName = contact.name) },
+                                        modifier = Modifier.testTag("contact_video_call_${contact.id}")
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Videocam,
+                                            contentDescription = "Video Call ${contact.name}",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                    if (!contact.isRegisteredEngineer) {
+                                        IconButton(onClick = { pendingDeleteContact = contact }) {
+                                            Icon(
+                                                Icons.Default.Close,
+                                                contentDescription = "Remove Contact",
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    }
+                                }
                             }
-                        )
+                        }
                     }
                 }
             }
@@ -210,7 +300,11 @@ fun TeamCommandChatScreen(
                         EmptyStateCard(
                             icon = Icons.Default.Forum,
                             title = "Team Command Feed Ready",
-                            subtitle = "Logged-in engineers appear in the top Call bar automatically. Send COMMAND / URGENT notes or share PDF reports below."
+                            subtitle = if (isSenior) {
+                                "Send COMMAND / URGENT instructions, share PDFs, or start Voice and Video Calls above."
+                            } else {
+                                "Instructions and PDFs sent by Senior Engineer will appear here. Tap ACK / DONE when completed."
+                            }
                         )
                     }
                 } else {
@@ -225,6 +319,7 @@ fun TeamCommandChatScreen(
                             ChatMessageBubble(
                                 message = msg,
                                 isMine = isMine,
+                                canDelete = isSenior,
                                 onAck = { viewModel.acknowledgeChatMessage(msg.id) },
                                 onOpenPdf = { openOrSharePdf(context, msg.pdfLocalPath, msg.pdfFileName, shareMode = false) },
                                 onSharePdf = { openOrSharePdf(context, msg.pdfLocalPath, msg.pdfFileName, shareMode = true) },
@@ -235,7 +330,7 @@ fun TeamCommandChatScreen(
                 }
             }
 
-            // Bottom Composer
+            // Bottom Composer (Senior Only) / Read & ACK Notice (Junior)
             Surface(
                 color = MaterialTheme.colorScheme.surface,
                 tonalElevation = 6.dp,
@@ -243,90 +338,125 @@ fun TeamCommandChatScreen(
                     .fillMaxWidth()
                     .navigationBarsPadding()
             ) {
-                Column(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                if (isSenior) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        listOf("NORMAL", "COMMAND", "URGENT", "INSPECTION").forEach { tag ->
-                            FilterChip(
-                                selected = selectedTag == tag,
-                                onClick = { selectedTag = tag },
-                                label = { Text(tag, style = MaterialTheme.typography.labelSmall) }
-                            )
-                        }
-                    }
-
-                    if (pendingPdfUriString != null) {
-                        Surface(
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.fillMaxWidth()
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
+                            listOf("NORMAL", "COMMAND", "URGENT", "INSPECTION").forEach { tag ->
+                                FilterChip(
+                                    selected = selectedTag == tag,
+                                    onClick = { selectedTag = tag },
+                                    label = { Text(tag, style = MaterialTheme.typography.labelSmall) }
+                                )
+                            }
+                        }
+
+                        if (pendingPdfUriString != null) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth()
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
-                                    Icon(Icons.Default.PictureAsPdf, contentDescription = null, tint = Color(0xFFEF4444), modifier = Modifier.size(18.dp))
-                                    Text("PDF Attached & Ready to Send", style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
-                                IconButton(onClick = { pendingPdfUriString = null }, modifier = Modifier.size(24.dp)) {
-                                    Icon(Icons.Default.Close, contentDescription = "Remove PDF", modifier = Modifier.size(16.dp))
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
+                                        Icon(Icons.Default.PictureAsPdf, contentDescription = null, tint = Color(0xFFEF4444), modifier = Modifier.size(18.dp))
+                                        Text("PDF Attached & Ready to Send", style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                    IconButton(onClick = { pendingPdfUriString = null }, modifier = Modifier.size(24.dp)) {
+                                        Icon(Icons.Default.Close, contentDescription = "Remove PDF", modifier = Modifier.size(16.dp))
+                                    }
                                 }
                             }
                         }
-                    }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        IconButton(
-                            onClick = {
-                                viewModel.markExternalPickerLaunched()
-                                pdfPickerLauncher.launch(arrayOf("application/pdf"))
-                            },
-                            modifier = Modifier
-                                .size(48.dp)
-                                .testTag("attach_pdf_button")
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Icon(Icons.Default.AttachFile, contentDescription = "Attach PDF", tint = MaterialTheme.colorScheme.primary)
+                            IconButton(
+                                onClick = {
+                                    viewModel.markExternalPickerLaunched()
+                                    pdfPickerLauncher.launch(arrayOf("application/pdf"))
+                                },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("attach_pdf_button")
+                            ) {
+                                Icon(Icons.Default.AttachFile, contentDescription = "Attach PDF", tint = MaterialTheme.colorScheme.primary)
+                            }
+
+                            OutlinedTextField(
+                                value = messageText,
+                                onValueChange = { messageText = it },
+                                placeholder = { Text("Type command, instruction or note...") },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("chat_message_input"),
+                                shape = RoundedCornerShape(24.dp),
+                                maxLines = 4
+                            )
+
+                            FilledIconButton(
+                                onClick = {
+                                    if (messageText.isNotBlank() || pendingPdfUriString != null) {
+                                        val pdfUri = pendingPdfUriString?.let { Uri.parse(it) }
+                                        viewModel.sendChatMessage(messageText, selectedTag, pdfUri)
+                                        messageText = ""
+                                        pendingPdfUriString = null
+                                        selectedTag = "NORMAL"
+                                    }
+                                },
+                                enabled = messageText.isNotBlank() || pendingPdfUriString != null,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .testTag("chat_send_button")
+                            ) {
+                                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send Message")
+                            }
                         }
-
-                        OutlinedTextField(
-                            value = messageText,
-                            onValueChange = { messageText = it },
-                            placeholder = { Text("Type command, instruction or note...") },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("chat_message_input"),
-                            shape = RoundedCornerShape(24.dp),
-                            maxLines = 4
-                        )
-
-                        FilledIconButton(
-                            onClick = {
-                                if (messageText.isNotBlank() || pendingPdfUriString != null) {
-                                    val pdfUri = pendingPdfUriString?.let { Uri.parse(it) }
-                                    viewModel.sendChatMessage(messageText, selectedTag, pdfUri)
-                                    messageText = ""
-                                    pendingPdfUriString = null
-                                    selectedTag = "NORMAL"
-                                }
-                            },
-                            enabled = messageText.isNotBlank() || pendingPdfUriString != null,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .testTag("chat_send_button")
+                    }
+                } else {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp)
+                            .testTag("junior_chat_locked_banner")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send Message")
+                            Icon(
+                                imageVector = Icons.Default.Lock,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Column {
+                                Text(
+                                    text = "Only Senior Engineer can send messages or start calls",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "You can read instructions, open/download PDFs, and tap ACK / DONE.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     }
                 }
@@ -334,7 +464,7 @@ fun TeamCommandChatScreen(
         }
     }
 
-    if (showAddContactDialog) {
+    if (isSenior && showAddContactDialog) {
         AddTeamContactDialog(
             onDismiss = { showAddContactDialog = false },
             onSave = { name, role, hospital, phone ->
@@ -344,40 +474,57 @@ fun TeamCommandChatScreen(
         )
     }
 
-    if (showQuickDialDialog) {
+    if (isSenior && showQuickDialDialog) {
         QuickDialDialog(
             contacts = viewModel.teamContacts,
             userPhone = user?.mobileNumber.orEmpty(),
             onDismiss = { showQuickDialDialog = false },
-            onDial = { phone ->
-                dialPhoneNumber(context, phone)
+            onVoiceDial = { phone ->
+                launchVoiceCall(phone)
+                showQuickDialDialog = false
+            },
+            onVideoCall = { contact ->
+                launchVideoCall(contactName = contact.name)
                 showQuickDialDialog = false
             }
         )
     }
 
-    pendingDeleteMessage?.let { msg ->
-        ConfirmDeleteDialog(
-            title = "Delete Chat Message",
-            itemLabel = msg.text.take(40).ifBlank { msg.pdfFileName },
-            onConfirm = {
-                viewModel.deleteChatMessage(msg.id)
-                pendingDeleteMessage = null
-            },
-            onDismiss = { pendingDeleteMessage = null }
+    if (isSenior && showVideoCallDialog) {
+        VideoCallDialog(
+            contacts = viewModel.teamContacts,
+            onDismiss = { showVideoCallDialog = false },
+            onStartMeet = { contactName, customLink ->
+                launchVideoCall(contactName = contactName, meetingUrl = customLink)
+                showVideoCallDialog = false
+            }
         )
     }
 
-    pendingDeleteContact?.let { contact ->
-        ConfirmDeleteDialog(
-            title = "Remove Team Contact",
-            itemLabel = "${contact.name} (${contact.phoneNumber})",
-            onConfirm = {
-                viewModel.deleteTeamContact(contact.id)
-                pendingDeleteContact = null
-            },
-            onDismiss = { pendingDeleteContact = null }
-        )
+    if (isSenior) {
+        pendingDeleteMessage?.let { msg ->
+            ConfirmDeleteDialog(
+                title = "Delete Chat Message",
+                itemLabel = msg.text.take(40).ifBlank { msg.pdfFileName },
+                onConfirm = {
+                    viewModel.deleteChatMessage(msg.id)
+                    pendingDeleteMessage = null
+                },
+                onDismiss = { pendingDeleteMessage = null }
+            )
+        }
+
+        pendingDeleteContact?.let { contact ->
+            ConfirmDeleteDialog(
+                title = "Remove Team Contact",
+                itemLabel = "${contact.name} (${contact.phoneNumber})",
+                onConfirm = {
+                    viewModel.deleteTeamContact(contact.id)
+                    pendingDeleteContact = null
+                },
+                onDismiss = { pendingDeleteContact = null }
+            )
+        }
     }
 }
 
@@ -385,6 +532,7 @@ fun TeamCommandChatScreen(
 private fun ChatMessageBubble(
     message: ChatMessage,
     isMine: Boolean,
+    canDelete: Boolean,
     onAck: () -> Unit,
     onOpenPdf: () -> Unit,
     onSharePdf: () -> Unit,
@@ -524,8 +672,10 @@ private fun ChatMessageBubble(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    IconButton(onClick = onDelete, modifier = Modifier.size(24.dp)) {
-                        Icon(Icons.Default.Delete, contentDescription = "Delete Message", tint = MaterialTheme.colorScheme.error.copy(alpha = 0.8f), modifier = Modifier.size(16.dp))
+                    if (canDelete) {
+                        IconButton(onClick = onDelete, modifier = Modifier.size(48.dp)) {
+                            Icon(Icons.Default.Delete, contentDescription = "Delete Message", tint = MaterialTheme.colorScheme.error.copy(alpha = 0.8f), modifier = Modifier.size(16.dp))
+                        }
                     }
                 }
             }
@@ -591,7 +741,8 @@ private fun QuickDialDialog(
     contacts: List<TeamContact>,
     userPhone: String,
     onDismiss: () -> Unit,
-    onDial: (String) -> Unit
+    onVoiceDial: (String) -> Unit,
+    onVideoCall: (TeamContact) -> Unit
 ) {
     var customNumber by remember { mutableStateOf("") }
 
@@ -606,12 +757,10 @@ private fun QuickDialDialog(
                         Surface(
                             color = MaterialTheme.colorScheme.surfaceVariant,
                             shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onDial(contact.phoneNumber) }
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
-                                modifier = Modifier.padding(12.dp),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
@@ -619,7 +768,14 @@ private fun QuickDialDialog(
                                     Text("${contact.name} (${contact.role})", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
                                     Text("${contact.hospital} • ${contact.phoneNumber.ifBlank { "No number" }}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
-                                Icon(Icons.Default.Call, contentDescription = "Call", tint = Color(0xFF10B981))
+                                Row {
+                                    IconButton(onClick = { onVoiceDial(contact.phoneNumber) }) {
+                                        Icon(Icons.Default.Call, contentDescription = "Voice Call ${contact.name}", tint = Color(0xFF10B981))
+                                    }
+                                    IconButton(onClick = { onVideoCall(contact) }) {
+                                        Icon(Icons.Default.Videocam, contentDescription = "Video Call ${contact.name}", tint = MaterialTheme.colorScheme.primary)
+                                    }
+                                }
                             }
                         }
                     }
@@ -639,7 +795,7 @@ private fun QuickDialDialog(
             Button(
                 onClick = {
                     val target = customNumber.ifBlank { contacts.firstOrNull { it.phoneNumber.isNotBlank() }?.phoneNumber ?: userPhone }
-                    if (target.isNotBlank()) onDial(target)
+                    if (target.isNotBlank()) onVoiceDial(target)
                 },
                 enabled = customNumber.isNotBlank() || contacts.any { it.phoneNumber.isNotBlank() } || userPhone.isNotBlank()
             ) {
@@ -651,3 +807,70 @@ private fun QuickDialDialog(
         dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } }
     )
 }
+
+@Composable
+private fun VideoCallDialog(
+    contacts: List<TeamContact>,
+    onDismiss: () -> Unit,
+    onStartMeet: (String?, String?) -> Unit
+) {
+    var meetingLink by rememberSaveable { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Default.Videocam, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+        title = { Text("Start Team Video Call") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "Launch Google Meet directly or open a meeting link to connect Sholingur & Thiruthani engineers.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                OutlinedTextField(
+                    value = meetingLink,
+                    onValueChange = { meetingLink = it },
+                    label = { Text("Meeting Link (Optional)") },
+                    placeholder = { Text("https://meet.google.com/xxx-xxxx-xxx") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                if (contacts.isNotEmpty()) {
+                    Text("Or Video Call Contact", style = MaterialTheme.typography.labelMedium)
+                    contacts.take(5).forEach { contact ->
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onStartMeet(contact.name, meetingLink.ifBlank { null }) }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(contact.name, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+                                    Text("${contact.role} • ${contact.hospital}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Icon(Icons.Default.Videocam, contentDescription = "Video Call ${contact.name}", tint = MaterialTheme.colorScheme.primary)
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = { onStartMeet(null, meetingLink.ifBlank { null }) }) {
+                Icon(Icons.Default.Videocam, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(if (meetingLink.isNotBlank()) "Join Link" else "Open Google Meet")
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+

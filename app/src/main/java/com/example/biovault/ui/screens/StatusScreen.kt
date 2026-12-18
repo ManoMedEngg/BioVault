@@ -45,7 +45,7 @@ fun StatusScreen(viewModel: BioVaultViewModel) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val user = viewModel.currentUser
-    val isSenior = user?.role == "Senior Engineer"
+    val isSenior = viewModel.isSeniorEngineer
 
     var selectedDept by remember { mutableStateOf("All Departments") }
     var sortByDeptAZ by remember { mutableStateOf(false) }
@@ -139,11 +139,13 @@ fun StatusScreen(viewModel: BioVaultViewModel) {
             )
         },
         floatingActionButton = {
-            FloatingActionButton(
-                onClick = { showAddDialog = true },
-                modifier = Modifier.testTag("add_status_fab")
-            ) {
-                Icon(Icons.Default.Add, contentDescription = "Log Status / Breakdown")
+            if (!isSenior) {
+                FloatingActionButton(
+                    onClick = { showAddDialog = true },
+                    modifier = Modifier.testTag("add_status_fab")
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = "Log Status / Breakdown")
+                }
             }
         }
     ) { padding ->
@@ -167,7 +169,11 @@ fun StatusScreen(viewModel: BioVaultViewModel) {
                 EmptyStateCard(
                     icon = Icons.Default.Build,
                     title = "No Status or Breakdown Logs",
-                    subtitle = "Tap + to record a Breakdown, PM, Calibration, or General Check with Camera or Gallery photos."
+                    subtitle = if (isSenior) {
+                        "Read-only view. Breakdown, PM, and Calibration logs recorded by Junior Engineers will appear here."
+                    } else {
+                        "Tap + to record a Breakdown, PM, Calibration, or General Check with Camera or Gallery photos."
+                    }
                 )
             } else {
                 LazyColumn(
@@ -246,12 +252,7 @@ fun StatusScreen(viewModel: BioVaultViewModel) {
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(log.dateTime, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Row {
-                                        if (isSenior && log.seniorComment.isBlank()) {
-                                            TextButton(onClick = { commentDialogLogId = log.logId }) {
-                                                Text("Add Review")
-                                            }
-                                        }
+                                    if (!isSenior) {
                                         IconButton(onClick = { pendingDeleteLog = log }) {
                                             Icon(Icons.Default.Delete, contentDescription = "Delete Status Log", tint = MaterialTheme.colorScheme.error)
                                         }
@@ -265,7 +266,7 @@ fun StatusScreen(viewModel: BioVaultViewModel) {
         }
     }
 
-    if (showAddDialog) {
+    if (!isSenior && showAddDialog) {
         AddStatusLogDialog(
             equipmentList = viewModel.equipmentList,
             onBeforeExternalPicker = { viewModel.markExternalPickerLaunched() },
@@ -277,41 +278,18 @@ fun StatusScreen(viewModel: BioVaultViewModel) {
         )
     }
 
-    if (commentDialogLogId != null) {
-        var commentText by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { commentDialogLogId = null },
-            title = { Text("Senior Engineer Comment") },
-            text = {
-                OutlinedTextField(
-                    value = commentText,
-                    onValueChange = { commentText = it },
-                    label = { Text("Review / Instructions") },
-                    modifier = Modifier.fillMaxWidth()
-                )
-            },
-            confirmButton = {
-                Button(onClick = {
-                    if (commentText.isNotBlank() && commentDialogLogId != null) {
-                        viewModel.addSeniorComment(commentDialogLogId!!, commentText)
-                        commentDialogLogId = null
-                    }
-                }) { Text("Submit") }
-            },
-            dismissButton = { TextButton(onClick = { commentDialogLogId = null }) { Text("Cancel") } }
-        )
-    }
-
-    pendingDeleteLog?.let { log ->
-        ConfirmDeleteDialog(
-            title = "Delete Status Log",
-            itemLabel = "${log.logId} - ${log.equipmentName}",
-            onConfirm = {
-                viewModel.deleteStatusLog(log.id)
-                pendingDeleteLog = null
-            },
-            onDismiss = { pendingDeleteLog = null }
-        )
+    if (!isSenior) {
+        pendingDeleteLog?.let { log ->
+            ConfirmDeleteDialog(
+                title = "Delete Status Log",
+                itemLabel = "${log.logId} - ${log.equipmentName}",
+                onConfirm = {
+                    viewModel.deleteStatusLog(log.id)
+                    pendingDeleteLog = null
+                },
+                onDismiss = { pendingDeleteLog = null }
+            )
+        }
     }
 
     selectedLightboxUrl?.let { url ->

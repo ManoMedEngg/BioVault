@@ -41,6 +41,7 @@ fun LogScreen(viewModel: BioVaultViewModel) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val user = viewModel.currentUser
+    val isSenior = viewModel.isSeniorEngineer
 
     var showAddLogDialog by rememberSaveable { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
@@ -137,11 +138,13 @@ fun LogScreen(viewModel: BioVaultViewModel) {
             )
         },
         floatingActionButton = {
-            FloatingActionButton(
-                onClick = { showAddLogDialog = true },
-                modifier = Modifier.testTag("add_daily_log_fab")
-            ) {
-                Icon(Icons.Default.EditNote, contentDescription = "Add Daily Work Update")
+            if (!isSenior) {
+                FloatingActionButton(
+                    onClick = { showAddLogDialog = true },
+                    modifier = Modifier.testTag("add_daily_log_fab")
+                ) {
+                    Icon(Icons.Default.EditNote, contentDescription = "Add Daily Work Update")
+                }
             }
         }
     ) { padding ->
@@ -174,7 +177,11 @@ fun LogScreen(viewModel: BioVaultViewModel) {
                 EmptyStateCard(
                     icon = Icons.Default.ReceiptLong,
                     title = "No Daily Work Logs Yet",
-                    subtitle = "Tap the note button to log department-wise updates (1 Day = 1 Page in Google Doc) with Camera or Gallery photos."
+                    subtitle = if (isSenior) {
+                        "Read-only view. Daily work logs submitted by Junior Engineers will appear here."
+                    } else {
+                        "Tap the note button to log department-wise updates (1 Day = 1 Page in Google Doc) with Camera or Gallery photos."
+                    }
                 )
             } else {
                 LazyColumn(
@@ -247,8 +254,10 @@ fun LogScreen(viewModel: BioVaultViewModel) {
                                         Text("${log.user} (${log.role}) • ${log.dateTime}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         Text(log.hospital, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
                                     }
-                                    IconButton(onClick = { pendingDeleteLog = log }) {
-                                        Icon(Icons.Default.Delete, contentDescription = "Delete Daily Log", tint = MaterialTheme.colorScheme.error)
+                                    if (!isSenior) {
+                                        IconButton(onClick = { pendingDeleteLog = log }) {
+                                            Icon(Icons.Default.Delete, contentDescription = "Delete Daily Log", tint = MaterialTheme.colorScheme.error)
+                                        }
                                     }
                                 }
                             }
@@ -259,7 +268,7 @@ fun LogScreen(viewModel: BioVaultViewModel) {
         }
     }
 
-    if (showAddLogDialog) {
+    if (!isSenior && showAddLogDialog) {
         AddDailyLogDialog(
             defaultHospital = user?.hospitalLocation ?: "Sholingur Hospital",
             onBeforeExternalPicker = { viewModel.markExternalPickerLaunched() },
@@ -271,16 +280,18 @@ fun LogScreen(viewModel: BioVaultViewModel) {
         )
     }
 
-    pendingDeleteLog?.let { log ->
-        ConfirmDeleteDialog(
-            title = "Delete Daily Log",
-            itemLabel = "${log.department}: ${log.details.take(36)}",
-            onConfirm = {
-                viewModel.deleteWorkLog(log.id)
-                pendingDeleteLog = null
-            },
-            onDismiss = { pendingDeleteLog = null }
-        )
+    if (!isSenior) {
+        pendingDeleteLog?.let { log ->
+            ConfirmDeleteDialog(
+                title = "Delete Daily Log",
+                itemLabel = "${log.department}: ${log.details.take(36)}",
+                onConfirm = {
+                    viewModel.deleteWorkLog(log.id)
+                    pendingDeleteLog = null
+                },
+                onDismiss = { pendingDeleteLog = null }
+            )
+        }
     }
 
     selectedLightboxUrl?.let { ref ->

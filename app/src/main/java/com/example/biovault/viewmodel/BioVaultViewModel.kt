@@ -68,6 +68,17 @@ class BioVaultViewModel(application: Application) : AndroidViewModel(application
     var currentUser by mutableStateOf<UserProfile?>(null)
         private set
 
+    val isSeniorEngineer: Boolean
+        get() = currentUser?.role?.equals("Senior Engineer", ignoreCase = true) == true
+
+    fun canStartVoiceOrVideoCall(): Boolean {
+        if (!isSeniorEngineer) {
+            lastSyncMessage = "Only Senior Engineer can send messages or start calls"
+            return false
+        }
+        return true
+    }
+
     var isLocked by mutableStateOf(false)
         private set
 
@@ -328,6 +339,7 @@ class BioVaultViewModel(application: Application) : AndroidViewModel(application
     // =========================================================================
 
     fun addEquipment(item: EquipmentItem) {
+        if (isSeniorEngineer) return
         val user = currentUser
         val newItem = item.copy(
             id = UUID.randomUUID().toString(),
@@ -341,6 +353,7 @@ class BioVaultViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun updateEquipment(updated: EquipmentItem) {
+        if (isSeniorEngineer) return
         val syncingItem = updated.copy(syncState = "Syncing...", lastSyncError = "")
         _equipmentList.value = _equipmentList.value.map { if (it.id == updated.id) syncingItem else it }
         persistStateAsync()
@@ -348,6 +361,7 @@ class BioVaultViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun retryEquipmentSync(id: String) {
+        if (isSeniorEngineer) return
         val item = _equipmentList.value.find { it.id == id } ?: return
         val syncingItem = item.copy(syncState = "Syncing...", lastSyncError = "")
         _equipmentList.value = _equipmentList.value.map { if (it.id == id) syncingItem else it }
@@ -356,6 +370,7 @@ class BioVaultViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun deleteEquipment(id: String) {
+        if (isSeniorEngineer) return
         val item = _equipmentList.value.find { it.id == id } ?: return
         _equipmentList.value = _equipmentList.value.filterNot { it.id == id }
         persistStateAsync()
@@ -435,6 +450,7 @@ class BioVaultViewModel(application: Application) : AndroidViewModel(application
         quantity: Int,
         receivedDate: String
     ) {
+        if (isSeniorEngineer) return
         val nextSNo = (_stockReceivedList.value.maxOfOrNull { it.sNo } ?: 0) + 1
         val record = StockReceivedRecord(
             id = UUID.randomUUID().toString(),
@@ -454,6 +470,7 @@ class BioVaultViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun retryStockReceivedSync(id: String) {
+        if (isSeniorEngineer) return
         val rec = _stockReceivedList.value.find { it.id == id } ?: return
         _stockReceivedList.value = _stockReceivedList.value.map { if (it.id == id) it.copy(syncState = "Syncing...", lastSyncError = "") else it }
         persistStateAsync()
@@ -507,6 +524,7 @@ class BioVaultViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun deleteStockReceivedRecord(id: String) {
+        if (isSeniorEngineer) return
         val target = _stockReceivedList.value.find { it.id == id } ?: return
         _stockReceivedList.value = _stockReceivedList.value.filterNot { it.id == id }
         persistStateAsync()
@@ -529,6 +547,7 @@ class BioVaultViewModel(application: Application) : AndroidViewModel(application
         givenOn: String,
         receivedBy: String
     ) {
+        if (isSeniorEngineer) return
         val nextSNo = (_stockGivenList.value.maxOfOrNull { it.sNo } ?: 0) + 1
         val record = StockGivenRecord(
             id = UUID.randomUUID().toString(),
@@ -546,6 +565,7 @@ class BioVaultViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun retryStockGivenSync(id: String) {
+        if (isSeniorEngineer) return
         val rec = _stockGivenList.value.find { it.id == id } ?: return
         _stockGivenList.value = _stockGivenList.value.map { if (it.id == id) it.copy(syncState = "Syncing...", lastSyncError = "") else it }
         persistStateAsync()
@@ -597,6 +617,7 @@ class BioVaultViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun deleteStockGivenRecord(id: String) {
+        if (isSeniorEngineer) return
         val target = _stockGivenList.value.find { it.id == id } ?: return
         _stockGivenList.value = _stockGivenList.value.filterNot { it.id == id }
         persistStateAsync()
@@ -617,6 +638,7 @@ class BioVaultViewModel(application: Application) : AndroidViewModel(application
     // =========================================================================
 
     fun addStatusLogWithPhotos(log: StatusLogItem, photoUris: List<Uri>) {
+        if (isSeniorEngineer) return
         val user = currentUser ?: UserProfile("Engineer", "eng@biovault.app", "", "Sholingur Hospital", "Engineer")
         val nextIndex = (_statusLogs.value.size + 1)
         val newLog = log.copy(
@@ -688,6 +710,7 @@ class BioVaultViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun addSeniorComment(logId: String, comment: String) {
+        if (isSeniorEngineer) return
         _statusLogs.value = _statusLogs.value.map {
             if (it.logId == logId || it.id == logId) it.copy(seniorComment = comment) else it
         }
@@ -699,6 +722,7 @@ class BioVaultViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun deleteStatusLog(id: String) {
+        if (isSeniorEngineer) return
         _statusLogs.value = _statusLogs.value.filterNot { it.id == id }
         persistStateAsync()
         val user = currentUser ?: UserProfile("Engineer", "eng@biovault.app", "", "Sholingur Hospital", "Engineer")
@@ -713,6 +737,7 @@ class BioVaultViewModel(application: Application) : AndroidViewModel(application
     // =========================================================================
 
     fun addShippingToken(token: ShippingToken) {
+        if (isSeniorEngineer) return
         val nextNum = _shippingTokens.value.size + 1
         val newToken = token.copy(
             id = UUID.randomUUID().toString(),
@@ -746,6 +771,7 @@ class BioVaultViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun receiveShippingToken(tokenId: String, queries: String) {
+        if (isSeniorEngineer) return
         val timeNow = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date())
         _shippingTokens.value = _shippingTokens.value.map {
             if (it.id == tokenId || it.tokenNumber == tokenId) {
@@ -765,6 +791,7 @@ class BioVaultViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun deleteShippingToken(id: String) {
+        if (isSeniorEngineer) return
         _shippingTokens.value = _shippingTokens.value.filterNot { it.id == id }
         persistStateAsync()
     }
@@ -780,6 +807,7 @@ class BioVaultViewModel(application: Application) : AndroidViewModel(application
         hospital: String,
         photoUris: List<Uri>
     ) {
+        if (isSeniorEngineer) return
         val user = currentUser ?: UserProfile("Engineer", "eng@biovault.app", "", hospital, "Engineer")
         val now = Date()
         val dateStr = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(now)
@@ -866,6 +894,7 @@ class BioVaultViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun deleteWorkLog(id: String) {
+        if (isSeniorEngineer) return
         _workLogs.value = _workLogs.value.filterNot { it.id == id }
         persistStateAsync()
         val user = currentUser ?: UserProfile("Engineer", "eng@biovault.app", "", "Sholingur Hospital", "Engineer")
@@ -880,6 +909,7 @@ class BioVaultViewModel(application: Application) : AndroidViewModel(application
     // =========================================================================
 
     fun addTeamContact(name: String, role: String, hospital: String, phone: String) {
+        if (!isSeniorEngineer) return
         val contact = TeamContact(
             id = UUID.randomUUID().toString(),
             name = name.trim(),
@@ -907,6 +937,7 @@ class BioVaultViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun deleteTeamContact(id: String) {
+        if (!isSeniorEngineer) return
         _teamContacts.value = _teamContacts.value.filterNot { it.id == id }
         persistStateAsync()
         viewModelScope.launch(Dispatchers.IO) {
@@ -915,7 +946,11 @@ class BioVaultViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun sendChatMessage(text: String, tag: String, pdfUri: Uri?) {
-        val user = currentUser ?: UserProfile("Engineer", "eng@biovault.app", "", "Sholingur Hospital", "Junior Engineer")
+        if (!isSeniorEngineer) {
+            lastSyncMessage = "Only Senior Engineer can send messages or start calls"
+            return
+        }
+        val user = currentUser ?: UserProfile("Engineer", "eng@biovault.app", "", "Sholingur Hospital", "Senior Engineer")
         val timeNow = SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault()).format(Date())
         val msgId = UUID.randomUUID().toString()
 
@@ -987,6 +1022,7 @@ class BioVaultViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun deleteChatMessage(messageId: String) {
+        if (!isSeniorEngineer) return
         _chatMessages.value = _chatMessages.value.filterNot { it.id == messageId }
         persistStateAsync()
         viewModelScope.launch(Dispatchers.IO) {

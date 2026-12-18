@@ -18,6 +18,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.biovault.ui.components.EmptyStateCard
+import com.example.biovault.ui.components.ReadOnlySeniorBadge
 import com.example.biovault.viewmodel.BioVaultViewModel
 
 @Composable
@@ -25,6 +26,7 @@ fun DashboardScreen(
     viewModel: BioVaultViewModel,
     onNavigate: (String) -> Unit
 ) {
+    val isSenior = viewModel.isSeniorEngineer
     val equipmentCount = viewModel.equipmentList.size
     val totalInHandStock = viewModel.stockMaintenanceList.sumOf { it.balanceInStock }
     val downUnits = viewModel.statusLogs.count { it.equipmentCondition == "Down" }
@@ -48,12 +50,21 @@ fun DashboardScreen(
                 shape = RoundedCornerShape(16.dp)
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        text = "BioVault Operations Center",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "BioVault Operations Center",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            fontWeight = FontWeight.Bold
+                        )
+                        if (isSenior) {
+                            ReadOnlySeniorBadge()
+                        }
+                    }
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = "Active Site: $activeHospital • Synced with Sholingur & Thiruthani",
@@ -69,13 +80,13 @@ fun DashboardScreen(
                             onClick = { onNavigate("equipment") },
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text("Equipment", maxLines = 1)
+                            Text(if (isSenior) "View Equipment" else "Equipment", maxLines = 1)
                         }
                         OutlinedButton(
                             onClick = { onNavigate("status") },
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text("Log Status", maxLines = 1)
+                            Text(if (isSenior) "View Status" else "Log Status", maxLines = 1)
                         }
                     }
                 }
@@ -119,13 +130,16 @@ fun DashboardScreen(
                         }
                         Column {
                             Text(
-                                "Team Command Chat & Direct Call",
+                                "Team Command Chat & Calls",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                if (pendingCommands > 0) "$pendingCommands pending command(s) • Share PDFs & Call"
-                                else "${viewModel.teamContacts.size} Contact(s) • Instructions, ACK & PDF Sharing",
+                                when {
+                                    isSenior -> "${viewModel.teamContacts.size} Contact(s) • Commands, PDFs, Voice & Video Calls"
+                                    pendingCommands > 0 -> "$pendingCommands pending command(s) • View PDFs & ACK"
+                                    else -> "View commands, open PDFs & tap ACK / DONE"
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = if (pendingCommands > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
                             )

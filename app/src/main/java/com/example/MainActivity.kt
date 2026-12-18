@@ -29,6 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
+import com.example.biovault.ui.components.ReadOnlySeniorBadge
 import com.example.biovault.ui.screens.*
 import com.example.biovault.ui.theme.BioVaultTheme
 import com.example.biovault.viewmodel.BioVaultViewModel
@@ -330,25 +331,55 @@ fun BioVaultMainApp(viewModel: BioVaultViewModel) {
             }
         }
     ) { innerPadding ->
-        Surface(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding),
-            color = MaterialTheme.colorScheme.background
+                .padding(innerPadding)
         ) {
-            when (currentRoute) {
-                "dashboard" -> DashboardScreen(
-                    viewModel = viewModel,
-                    onNavigate = { target ->
-                        if (target == "chat" || target == "settings") previousRoute = currentRoute
-                        currentRoute = target
+            if (viewModel.isSeniorEngineer) {
+                Surface(
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        ReadOnlySeniorBadge()
+                        Text(
+                            text = "View-Only Modules • Command & Calls Active",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
-                )
-                "equipment" -> EquipmentScreen(viewModel = viewModel)
-                "stock" -> StockScreen(viewModel = viewModel)
-                "status" -> StatusScreen(viewModel = viewModel)
-                "shipping" -> ShippingScreen(viewModel = viewModel)
-                "log" -> LogScreen(viewModel = viewModel)
+                }
+            }
+
+            Surface(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                color = MaterialTheme.colorScheme.background
+            ) {
+                when (currentRoute) {
+                    "dashboard" -> DashboardScreen(
+                        viewModel = viewModel,
+                        onNavigate = { target ->
+                            if (target == "chat" || target == "settings") previousRoute = currentRoute
+                            currentRoute = target
+                        }
+                    )
+                    "equipment" -> EquipmentScreen(viewModel = viewModel)
+                    "stock" -> StockScreen(viewModel = viewModel)
+                    "status" -> StatusScreen(viewModel = viewModel)
+                    "shipping" -> ShippingScreen(viewModel = viewModel)
+                    "log" -> LogScreen(viewModel = viewModel)
+                }
             }
         }
     }

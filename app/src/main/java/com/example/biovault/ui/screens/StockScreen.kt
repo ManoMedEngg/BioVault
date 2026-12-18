@@ -40,6 +40,7 @@ fun StockScreen(viewModel: BioVaultViewModel) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val user = viewModel.currentUser
+    val isSenior = viewModel.isSeniorEngineer
 
     var selectedDept by remember { mutableStateOf("All Departments") }
     var sortByDeptAZ by remember { mutableStateOf(false) }
@@ -219,7 +220,7 @@ fun StockScreen(viewModel: BioVaultViewModel) {
             )
         },
         floatingActionButton = {
-            if (selectedTab != 2) {
+            if (!isSenior && selectedTab != 2) {
                 FloatingActionButton(
                     onClick = {
                         if (selectedTab == 0) showReceivedDialog = true else showGivenDialog = true
@@ -264,16 +265,19 @@ fun StockScreen(viewModel: BioVaultViewModel) {
                 when (selectedTab) {
                     0 -> MaterialsResivedTab(
                         list = filteredReceived,
+                        isSenior = isSenior,
                         onRetrySync = { viewModel.retryStockReceivedSync(it.id) },
                         onDelete = { pendingDeleteReceived = it }
                     )
                     1 -> MaterialGivenTab(
                         list = filteredGiven,
+                        isSenior = isSenior,
                         onRetrySync = { viewModel.retryStockGivenSync(it.id) },
                         onDelete = { pendingDeleteGiven = it }
                     )
                     else -> StockMaintenanceSummaryTab(
                         rows = filteredMaintenance,
+                        isSenior = isSenior,
                         onQuickReceive = { showReceivedDialog = true },
                         onQuickIssue = { showGivenDialog = true }
                     )
@@ -282,7 +286,7 @@ fun StockScreen(viewModel: BioVaultViewModel) {
         }
     }
 
-    if (showReceivedDialog) {
+    if (!isSenior && showReceivedDialog) {
         AddMaterialsResivedDialog(
             onDismiss = { showReceivedDialog = false },
             onSave = { dept, vendor, person, contact, product, qty, date ->
@@ -292,7 +296,7 @@ fun StockScreen(viewModel: BioVaultViewModel) {
         )
     }
 
-    if (showGivenDialog) {
+    if (!isSenior && showGivenDialog) {
         AddMaterialGivenDialog(
             knownProducts = viewModel.stockMaintenanceList.map { it.equipmentName },
             onDismiss = { showGivenDialog = false },
@@ -303,34 +307,37 @@ fun StockScreen(viewModel: BioVaultViewModel) {
         )
     }
 
-    pendingDeleteReceived?.let { rec ->
-        ConfirmDeleteDialog(
-            title = "Delete Received Entry",
-            itemLabel = "#${rec.sNo} ${rec.product} (Qty: ${rec.quantity})",
-            onConfirm = {
-                viewModel.deleteStockReceivedRecord(rec.id)
-                pendingDeleteReceived = null
-            },
-            onDismiss = { pendingDeleteReceived = null }
-        )
-    }
+    if (!isSenior) {
+        pendingDeleteReceived?.let { rec ->
+            ConfirmDeleteDialog(
+                title = "Delete Received Entry",
+                itemLabel = "#${rec.sNo} ${rec.product} (Qty: ${rec.quantity})",
+                onConfirm = {
+                    viewModel.deleteStockReceivedRecord(rec.id)
+                    pendingDeleteReceived = null
+                },
+                onDismiss = { pendingDeleteReceived = null }
+            )
+        }
 
-    pendingDeleteGiven?.let { giv ->
-        ConfirmDeleteDialog(
-            title = "Delete Given Entry",
-            itemLabel = "#${giv.sNo} ${giv.equipment} (Qty: ${giv.quantity})",
-            onConfirm = {
-                viewModel.deleteStockGivenRecord(giv.id)
-                pendingDeleteGiven = null
-            },
-            onDismiss = { pendingDeleteGiven = null }
-        )
+        pendingDeleteGiven?.let { giv ->
+            ConfirmDeleteDialog(
+                title = "Delete Given Entry",
+                itemLabel = "#${giv.sNo} ${giv.equipment} (Qty: ${giv.quantity})",
+                onConfirm = {
+                    viewModel.deleteStockGivenRecord(giv.id)
+                    pendingDeleteGiven = null
+                },
+                onDismiss = { pendingDeleteGiven = null }
+            )
+        }
     }
 }
 
 @Composable
 private fun MaterialsResivedTab(
     list: List<StockReceivedRecord>,
+    isSenior: Boolean,
     onRetrySync: (StockReceivedRecord) -> Unit,
     onDelete: (StockReceivedRecord) -> Unit
 ) {
@@ -338,7 +345,11 @@ private fun MaterialsResivedTab(
         EmptyStateCard(
             icon = Icons.Default.Inventory,
             title = "No Materials Resived Entries",
-            subtitle = "Tap + to record received materials (Vendor, Contact Person, Contact Number, Product, Quantity, Received Date)."
+            subtitle = if (isSenior) {
+                "Read-only view. Materials received entries logged by Junior Engineers will appear here."
+            } else {
+                "Tap + to record received materials (Vendor, Contact Person, Contact Number, Product, Quantity, Received Date)."
+            }
         )
     } else {
         LazyColumn(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -373,9 +384,15 @@ private fun MaterialsResivedTab(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            ItemSyncBadge(syncState = item.syncState, errorText = item.lastSyncError, onRetry = { onRetrySync(item) })
-                            IconButton(onClick = { onDelete(item) }) {
-                                Icon(Icons.Default.Delete, contentDescription = "Delete Received Entry", tint = MaterialTheme.colorScheme.error)
+                            ItemSyncBadge(
+                                syncState = item.syncState,
+                                errorText = item.lastSyncError,
+                                onRetry = if (isSenior) null else ({ onRetrySync(item) })
+                            )
+                            if (!isSenior) {
+                                IconButton(onClick = { onDelete(item) }) {
+                                    Icon(Icons.Default.Delete, contentDescription = "Delete Received Entry", tint = MaterialTheme.colorScheme.error)
+                                }
                             }
                         }
                     }
@@ -388,6 +405,7 @@ private fun MaterialsResivedTab(
 @Composable
 private fun MaterialGivenTab(
     list: List<StockGivenRecord>,
+    isSenior: Boolean,
     onRetrySync: (StockGivenRecord) -> Unit,
     onDelete: (StockGivenRecord) -> Unit
 ) {
@@ -395,7 +413,11 @@ private fun MaterialGivenTab(
         EmptyStateCard(
             icon = Icons.Default.Outbound,
             title = "No Material Given Entries",
-            subtitle = "Tap + to issue stock to a Department (Equipment, Department, Quantity, Given On, Received By)."
+            subtitle = if (isSenior) {
+                "Read-only view. Materials issued to hospital departments will appear here."
+            } else {
+                "Tap + to issue stock to a Department (Equipment, Department, Quantity, Given On, Received By)."
+            }
         )
     } else {
         LazyColumn(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -426,9 +448,15 @@ private fun MaterialGivenTab(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            ItemSyncBadge(syncState = item.syncState, errorText = item.lastSyncError, onRetry = { onRetrySync(item) })
-                            IconButton(onClick = { onDelete(item) }) {
-                                Icon(Icons.Default.Delete, contentDescription = "Delete Given Entry", tint = MaterialTheme.colorScheme.error)
+                            ItemSyncBadge(
+                                syncState = item.syncState,
+                                errorText = item.lastSyncError,
+                                onRetry = if (isSenior) null else ({ onRetrySync(item) })
+                            )
+                            if (!isSenior) {
+                                IconButton(onClick = { onDelete(item) }) {
+                                    Icon(Icons.Default.Delete, contentDescription = "Delete Given Entry", tint = MaterialTheme.colorScheme.error)
+                                }
                             }
                         }
                     }
@@ -441,6 +469,7 @@ private fun MaterialGivenTab(
 @Composable
 private fun StockMaintenanceSummaryTab(
     rows: List<StockMaintenanceRow>,
+    isSenior: Boolean,
     onQuickReceive: () -> Unit,
     onQuickIssue: () -> Unit
 ) {
@@ -466,12 +495,14 @@ private fun StockMaintenanceSummaryTab(
                     StockSummaryKpi("Current Balance", totalBalance.toString(), MaterialTheme.colorScheme.secondary, Modifier.weight(1f))
                     StockSummaryKpi("Availability %", "$availabilityPct%", Color(0xFF38BDF8), Modifier.weight(1f))
                 }
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = onQuickReceive, modifier = Modifier.weight(1f)) {
-                        Text("+ Receive Stock", maxLines = 1)
-                    }
-                    Button(onClick = onQuickIssue, modifier = Modifier.weight(1f)) {
-                        Text("+ Issue Stock", maxLines = 1)
+                if (!isSenior) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = onQuickReceive, modifier = Modifier.weight(1f)) {
+                            Text("+ Receive Stock", maxLines = 1)
+                        }
+                        Button(onClick = onQuickIssue, modifier = Modifier.weight(1f)) {
+                            Text("+ Issue Stock", maxLines = 1)
+                        }
                     }
                 }
             }
